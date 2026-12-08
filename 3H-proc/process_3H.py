@@ -771,14 +771,14 @@ def stage_calibration(raw, dec):
     def show():
         meas = apply_decisions(raw, dec)
         cal = calibration(meas, blank_stats(meas), dec["standard"])
-        print("  step  cal#  4He at cal#0 [A]  dev %   3He at cal#0 [Hz]  dev %   use")
+        print("  step  cal#  4He at cal#0 [A]  from mean %   3He at cal#0 [Hz]  from mean %   use")
         used = {r.step: (r, a, b) for r, a, b in cal["list"]}
         for r in meas:
             if r.step in used:
                 _, he4, he3 = used[r.step]
                 print(f"  {r.step:4d}  {r.cal:4d}  {he4:16.4e}  "
-                      f"{100 * (he4 / cal['he4']['mean'] - 1):+5.2f}   {he3:17.2f}  "
-                      f"{100 * (he3 / cal['he3']['mean'] - 1):+5.2f}   {r.typ}")
+                      f"{100 * (he4 / cal['he4']['mean'] - 1):+11.2f}   {he3:17.2f}  "
+                      f"{100 * (he3 / cal['he3']['mean'] - 1):+11.2f}   {r.typ}")
             elif r.step in cal_steps:
                 print(f"  {r.step:4d}  {r.cal:4d}  {'ignored':>16s}")
 
