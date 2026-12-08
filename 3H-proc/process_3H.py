@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "4.0.0"      # increase whenever a change can alter results
+VERSION = "4.1.0"      # increase whenever a change can alter results
 
 # --------------------------------------------------------------------------
 # Constants, taken from the Excel sheet
@@ -529,7 +529,7 @@ def try_set(raw, dec, key, step, value):
 
 
 def stage_measurements(raw, dec):
-    title("1. Which measurements are used?")
+    title("1. Measurements")
 
     def show():
         meas = apply_decisions(raw, dec)
@@ -555,23 +555,6 @@ def stage_measurements(raw, dec):
                 dec["flags"][str(r.step)] = {"flag": "X", "comment": comment}
             else:
                 dec["as_blank"].append(r.step)
-    steps = [r.step for r in raw]
-    while True:
-        step = ask_step("\nStep to ignore or restore (Enter = continue): ", steps)
-        if step is None:
-            return
-        current = dec["flags"].get(str(step), {}).get("flag")
-        if current == "X":
-            del dec["flags"][str(step)]
-            r = raw[steps.index(step)]
-            if r.typ == "S" and not r.lab_code and step not in dec["as_blank"]:
-                dec["as_blank"].append(step)
-                print("  It has no lab code, so it is used as a blank.")
-            print(f"  Step {step} is used again.")
-        else:
-            comment = ask("  Reason (optional): ")
-            if try_set(raw, dec, "flags", step, {"flag": "X", "comment": comment}):
-                print(f"  Step {step} will be ignored.")
 
 
 def blank_effect(raw, dec, step):
