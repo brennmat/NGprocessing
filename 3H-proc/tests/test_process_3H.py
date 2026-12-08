@@ -47,12 +47,12 @@ class TestTR287(unittest.TestCase):
     def test_interactive_matches_replay(self):
         """Entering the TR287 decisions by hand, with the standard of the raw files."""
         answers = [
-            "1", "y", "1", "y",                   # 2. default limits
+            "1.5", "y", "1e-14", "y",             # 2. limits as for the reference
             # blanks above the limits: 3, 5, 29, 31, 33, 41, 43 -> "u"
             *["u", ""] * 7,
             "20", "u", "", "",                    # one more blank by hand
             "6", "i", "bad calibration", "",      # 3. ignore calibration step 6
-            "1",                                  # 4. excess He limit
+            "2e-10",                              # 4. excess He limit
             "a", "y", "",                         # step 2: air ratio
             "", "w",
         ]

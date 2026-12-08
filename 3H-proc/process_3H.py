@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "4.2.0"      # increase whenever a change can alter results
+VERSION = "4.3.0"      # increase whenever a change can alter results
 
 # --------------------------------------------------------------------------
 # Constants
@@ -34,10 +34,6 @@ VERSION = "4.2.0"      # increase whenever a change can alter results
 AIR_HZ_PER_A = 5.7e12            # 3He signal per 4He signal for air
 AIR_RATIO = 1.384e-6             # 3He/4He of air
 MEAN_AIR_HE = 5e-11              # ccSTP 4He, used with a manual ratio
-# Values offered as choices; the user decides which ones apply
-DEFAULT_EXCESS_HE_LIMIT = 2e-10  # ccSTP 4He
-DEFAULT_HE3_BLANK_LIMIT = 1.5    # Hz
-DEFAULT_HE4_BLANK_LIMIT = 1e-14  # A
 
 
 @dataclass
@@ -479,8 +475,9 @@ def ask_choice(prompt, choices):
         print("  Please type one of: " + ", ".join(choices))
 
 
-def ask_number(prompt, options):
-    """options: {key: value}. Returns a listed value or a number typed by the user."""
+def ask_number(prompt, options=None):
+    """Return the value of a typed option key, or a positive number typed by the user."""
+    options = options or {}
     while True:
         a = ask(prompt)
         if a in options:
@@ -488,12 +485,11 @@ def ask_number(prompt, options):
         try:
             v = float(a)
             if v > 0 and math.isfinite(v):
-                # a single digit is more likely a mistyped menu key
-                if not (a.isdigit() and len(a) == 1):
-                    return v
+                return v
         except ValueError:
             pass
-        print("  Please type one of the numbers in [brackets] or a positive value.")
+        print("  Please type a positive number"
+              + (f" or one of: {', '.join(options)}" if options else "") + ".")
 
 
 def ask_step(prompt, steps):
@@ -611,7 +607,7 @@ HOW TO CHOOSE A BLANK LIMIT
     run are high, a limit derived from this run will not show it."""
 
 
-def choose_blank_limit(label, unit, gas, blanks, samples, default):
+def choose_blank_limit(label, unit, gas, blanks, samples):
     fmt = (lambda v: f"{v:.3f}") if gas == "he3" else (lambda v: f"{v:.2e}")
     values = sorted(getattr(r, gas) for r in blanks)
     median = st.median(values)
@@ -634,14 +630,12 @@ def choose_blank_limit(label, unit, gas, blanks, samples, default):
     print("  possible limits:                 value       blanks above")
     for name, value in (("median + 2 MAD", median + 2 * mad),
                         ("median + 3 MAD", median + 3 * mad),
-                        ("median + 5 MAD", median + 5 * mad),
-                        ("lab default", default)):
+                        ("median + 5 MAD", median + 5 * mad)):
         print(f"    {name:28s} {fmt(value):>10s}   {above(value):6d}")
 
     while True:
-        limit = ask_number(f"{label} limit in {unit}: [1] {default:g} (lab default), "
-                           f"[2] {robust:g} (median + 3 MAD), or type a value: ",
-                           {"1": default, "2": robust})
+        limit = ask_number(f"{label} limit in {unit}: [m] {robust:g} (median + 3 MAD), "
+                           "or type a value: ", {"m": robust} if robust > 0 else None)
         within = [v for v in values if abs(v) <= limit]
         high = [r.step for r in blanks if abs(getattr(r, gas)) > limit]
         text = f"  Limit {limit:g} {unit}: {len(within)} blanks within"
@@ -675,10 +669,8 @@ def stage_blanks(raw, dec):
     table()
     samples = [r for r in apply_decisions(raw, dec) if r.typ == "S"]
     print(BLANK_GUIDANCE)
-    max_he3 = choose_blank_limit("3He", "Hz", "he3", blanks, samples,
-                                 DEFAULT_HE3_BLANK_LIMIT)
-    max_he4 = choose_blank_limit("4He", "A", "he4", blanks, samples,
-                                 DEFAULT_HE4_BLANK_LIMIT)
+    max_he3 = choose_blank_limit("3He", "Hz", "he3", blanks, samples)
+    max_he4 = choose_blank_limit("4He", "A", "he4", blanks, samples)
     dec["limits"]["he3_blank"], dec["limits"]["he4_blank"] = max_he3, max_he4
     print()
     table(max_he3, max_he4)
@@ -761,18 +753,26 @@ def decide_ratio(raw, dec, step):
     dec["ratios"][str(step)] = {"ratio": value, "comment": comment}
 
 
+EXCESS_HE_GUIDANCE = """
+HOW TO CHOOSE THE EXCESS He LIMIT
+  The limit selects the samples for which you will be asked how to correct.
+  - Look for samples with much more 4He than the others.
+  - The choice of 3He/4He ratio matters where the He correction is not small
+    compared with the error of the result."""
+
+
 def stage_excess_he(raw, dec):
     title("4. Correction for excess He")
     dec["ratios"] = dict(dec["ratios"])
     meas = process(raw, dec)[0]
     samples = [r for r in meas if r.typ == "S"]
-    print("  step  lab code        4He [ccSTP]  He correction [% of result]")
+    print("  step  lab code        4He [ccSTP]   He correction    error of result")
+    print(f"{'':37s}[% of result]    [% of result]")
     for r in samples:
-        print(f"  {r.step:4d}  {r.lab_code:14s}  {r.q_he4:11.2e}  "
-              f"{100 * (r.q_he3 - r.tri) / r.tri:8.1f}")
-    limit = ask_number(f"\n4He amount above which a sample has excess He, in ccSTP: "
-                       f"[1] {DEFAULT_EXCESS_HE_LIMIT:g} (lab default), or type a value: ",
-                       {"1": DEFAULT_EXCESS_HE_LIMIT})
+        print(f"  {r.step:4d}  {r.lab_code:14s}  {r.q_he4:11.2e}   "
+              f"{100 * (r.q_he3 - r.tri) / r.tri:13.1f}    {abs(100 * r.e_tri / r.tri):13.1f}")
+    print(EXCESS_HE_GUIDANCE)
+    limit = ask_number("4He amount above which a sample has excess He, in ccSTP: ")
     dec["limits"]["residual_he"] = limit
     excess = [r for r in samples if r.q_he4 > limit]
     if not excess:
