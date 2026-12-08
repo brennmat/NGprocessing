@@ -17,7 +17,8 @@ The program asks you, in this order:
    this run; or your own value),
    then a decision for every blank above them, and for any other blank you choose.
 3. **Calibrations:** which to use.
-4. **Excess He:** the 4He limit, then the 3He/4He ratio for each sample above it.
+4. **Excess He:** table of all samples; all are corrected with the air ratio, and you can
+   give another 3He/4He ratio for any sample.
 5. **Review:** write the results, redo a section, or quit.
 
 Nothing is written before you confirm in step 5. Then import `results/NGDB_<nnn>.csv`

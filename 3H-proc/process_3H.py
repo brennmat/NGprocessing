@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "4.5.0"      # increase whenever a change can alter results
+VERSION = "4.6.0"      # increase whenever a change can alter results
 
 # --------------------------------------------------------------------------
 # Constants
@@ -261,7 +261,7 @@ def residual_he_correction(s):
 # Apply the user's decisions and calculate
 # --------------------------------------------------------------------------
 def new_decisions():
-    return {"limits": {"he3_blank": None, "he4_blank": None, "residual_he": None},
+    return {"limits": {"he3_blank": None, "he4_blank": None},
             "standard": None,    # {"he4": ccSTP, "he3": ccSTP} at cal #0
             "as_blank": [], # steps named as sample, but used as blank
             "flags": {},    # step -> {"flag": "", "u", "x", "m", "X", "c2"}
@@ -335,7 +335,6 @@ def blank_warnings(r, max_he3, max_he4, air):
 def make_report(run, meas, bl, cal, dec):
     max_he3 = dec["limits"]["he3_blank"]
     max_he4 = dec["limits"]["he4_blank"]
-    he_limit = dec["limits"]["residual_he"]
     std = dec["standard"]
     out = []
     p = out.append
@@ -376,10 +375,12 @@ def make_report(run, meas, bl, cal, dec):
         corr = 100 * (r.q_he3 - r.tri) / r.tri
         p(f"  {r.step:4d}  {r.lab_code:13s}  {r.method:11s}  {r.tri:11.4e}  "
           f"{r.e_tri:8.2e}  {abs(100 * r.e_tri / r.tri):5.1f}  {corr:8.1f}")
-        if r.q_he4 > he_limit:
-            warnings.append(f"step {r.step} ({r.lab_code}): residual He / air? "
-                            f"4He = {r.q_he4:.2e} ccSTP, He correction {corr:.1f} %, "
-                            f"ratio: {'air' if r.ratio is None else format(r.ratio, '.4g')}")
+        rel_error = abs(100 * r.e_tri / r.tri)
+        if abs(corr) > rel_error:
+            warnings.append(
+                f"step {r.step} ({r.lab_code}): He correction ({corr:.1f} %) is larger than "
+                f"the error ({rel_error:.1f} %), so the ratio matters; used: "
+                f"{'air' if r.ratio is None else format(r.ratio, '.4g')}")
         if r.tri <= 0:
             warnings.append(f"step {r.step} ({r.lab_code}): result is not positive")
 
@@ -418,8 +419,7 @@ def provenance(raw, args, dec):
            f"  input: {Path(args.input).name}, {len(raw)} raw files, "
            f"fingerprint {fingerprint(raw)}",
            f"  decisions: {'replayed from ' + Path(args.replay).name if args.replay else 'entered interactively'}",
-           f"  blank limits: 3He {lim['he3_blank']:g} Hz, 4He {lim['he4_blank']:g} A; "
-           f"excess He limit {lim['residual_he']:g} ccSTP",
+           f"  blank limits: 3He {lim['he3_blank']:g} Hz, 4He {lim['he4_blank']:g} A",
            f"  standard at cal #0: 4He {dec['standard']['he4']:.6e} ccSTP, "
            f"3He {dec['standard']['he3']:.6e} ccSTP",
            "  depletion factor per shot (raw files): "
@@ -826,14 +826,6 @@ def decide_ratio(raw, dec, step):
     dec["ratios"][str(step)] = {"ratio": value, "comment": comment}
 
 
-EXCESS_HE_GUIDANCE = """
-HOW TO CHOOSE THE EXCESS He LIMIT
-  The limit selects the samples for which you will be asked how to correct.
-  - Look for samples with much more 4He than the others.
-  - The choice of 3He/4He ratio matters where the He correction is not small
-    compared with the error of the result."""
-
-
 def stage_excess_he(raw, dec):
     title("4. Excess He in blank-corrected samples (incomplete degassing, or air leak)")
     print("The water was degassed before the 3He ingrowth, so a sample should contain\n"
@@ -841,29 +833,23 @@ def stage_excess_he(raw, dec):
     dec["ratios"] = dict(dec["ratios"])
     meas = process(raw, dec)[0]
     samples = [r for r in meas if r.typ == "S"]
-    print(f"He correction shown here assumes the air ratio (3He/4He = {AIR_RATIO:g}).")
-    own = [str(r.step) for r in samples if r.ratio is not None]
-    if own:
-        print(f"Except step {', '.join(own)}: the ratio you chose before is used.")
     print("  step  lab code        4He [ccSTP]   He correction    error of result")
     print(f"{'':37s}[% of result]    [% of result]")
     for r in samples:
         print(f"  {r.step:4d}  {r.lab_code:14s}  {r.q_he4:11.2e}   "
               f"{100 * (r.q_he3 - r.tri) / r.tri:13.1f}    {abs(100 * r.e_tri / r.tri):13.1f}")
-    print(EXCESS_HE_GUIDANCE)
-    limit = ask_number("4He amount above which a sample has excess He, in ccSTP: ")
-    dec["limits"]["residual_he"] = limit
-    excess = [r for r in samples if r.q_he4 > limit]
-    if not excess:
-        print("No sample exceeds the limit.")
-    for r in excess:
-        print(f"\nSample step {r.step}: {r.lab_code}  {r.sample}")
-        decide_ratio(raw, dec, r.step)
+    print("\nThe ratio matters where the He correction is not small compared with the error.")
+    own = [str(r.step) for r in samples if r.ratio is not None]
+    if own:
+        print(f"Already using a ratio you chose: step {', '.join(own)}.")
     steps = [r.step for r in samples]
     while True:
-        step = ask_step("\nOther sample step to change the He ratio (Enter = continue): ", steps)
+        step = ask_step("\nAll samples are corrected with the air 3He/4He ratio. Sample step to "
+                        "use another\n3He/4He ratio (Enter = continue): ", steps)
         if step is None:
             return
+        s = next(r for r in samples if r.step == step)
+        print(f"\nSample step {s.step}: {s.lab_code}  {s.sample}")
         decide_ratio(raw, dec, step)
 
 
@@ -887,7 +873,7 @@ def interactive(raw, run, std):
             sys.exit("Nothing written.")
         STAGES[int(a) - 1](raw, dec)
         if a != "4":
-            # earlier changes can alter which samples have excess He
+            # earlier changes alter the He amounts of the samples
             print("\nPlease check the He correction again.")
             stage_excess_he(raw, dec)
 

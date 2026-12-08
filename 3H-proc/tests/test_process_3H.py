@@ -52,8 +52,7 @@ class TestTR287(unittest.TestCase):
             *["u", ""] * 7,
             "20", "u", "", "",                    # one more blank by hand
             "6", "i", "bad calibration", "",      # 3. ignore calibration step 6
-            "2e-10",                              # 4. excess He limit
-            "a", "y", "",                         # step 2: air ratio
+            "2", "a", "y", "",                    # 4. step 2: air ratio, confirmed
             "", "w",
         ]
         entered, _ = self.run_tool([], "\n".join(answers) + "\n")
