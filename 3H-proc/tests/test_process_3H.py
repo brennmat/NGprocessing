@@ -107,6 +107,25 @@ class TestBlankMethod(unittest.TestCase):
             self.assertEqual(choose_method([S, *following], 0), method)
 
 
+class TestHeCorrection(unittest.TestCase):
+    def test_ratio_uncertainty_is_propagated(self):
+        sys.path.insert(0, str(HERE.parent))
+        from process_3H import AIR_RATIO, Meas, residual_he_correction
+
+        s = Meas("", 0, "S", "", 0, 0, 0, 0, 0)
+        s.q_he3, s.e_q_he3, s.q_he4, s.e_q_he4 = 1e-14, 3e-16, 2e-9, 0.0
+        residual_he_correction(s)
+        self.assertAlmostEqual(s.tri / (1e-14 - AIR_RATIO * 2e-9), 1)
+        self.assertAlmostEqual(s.e_tri / 3e-16, 1)
+        s.ratio, s.e_ratio = 1e-7, 2e-7
+        residual_he_correction(s)
+        self.assertAlmostEqual(s.tri / (1e-14 - 2e-16), 1)
+        self.assertAlmostEqual(s.e_tri / 5e-16, 1)       # 3e-16 and 4e-16 combined
+        s.q_he4 = -1e-11
+        residual_he_correction(s)
+        self.assertEqual((s.tri, s.e_tri), (1e-14, 3e-16))
+
+
 class TestBlankBar(unittest.TestCase):
     def test_scaling_and_cut_off(self):
         sys.path.insert(0, str(HERE.parent))

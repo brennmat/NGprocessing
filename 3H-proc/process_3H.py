@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "5.1.0"      # increase whenever a change can alter results
+VERSION = "6.0.0"      # increase whenever a change can alter results
 
 # --------------------------------------------------------------------------
 # Constants
@@ -55,6 +55,7 @@ class Meas:
     sha256: str = ""
     flag: str = ""           # blank decision: u, x, m
     ratio: float = None      # 3He/4He of excess He (None: air)
+    e_ratio: float = None    # its uncertainty, for a ratio other than air
     note: str = ""
     method: str = ""         # blank correction method
     # results
@@ -250,9 +251,8 @@ def residual_he_correction(s):
     if s.q_he4 < 0:
         s.e_tri = s.e_q_he3
     else:
-        # the last term is zero for air; otherwise it allows for the unsure ratio
-        s.e_tri = math.sqrt(s.e_q_he3**2 + (ratio * s.e_q_he4)**2
-                            + ((AIR_RATIO - ratio) / 2 * he4)**2)
+        e_ratio = 0.0 if s.ratio is None else s.e_ratio
+        s.e_tri = math.sqrt(s.e_q_he3**2 + (ratio * s.e_q_he4)**2 + (he4 * e_ratio)**2)
 
 
 # --------------------------------------------------------------------------
@@ -285,6 +285,11 @@ def apply_decisions(raw, dec):
     for step, d in dec["ratios"].items():
         r = by_step[step]
         r.ratio = d["ratio"]
+        r.e_ratio = d.get("error")
+        if r.ratio is not None and r.e_ratio is None:
+            if r.ratio != AIR_RATIO:
+                raise ValueError(f"step {step}: the ratio has no uncertainty")
+            r.e_ratio = 0.0
         r.note = d.get("comment", "") or r.note
     return meas
 
@@ -378,7 +383,7 @@ def make_report(run, meas, bl, cal, dec):
             warnings.append(
                 f"step {r.step} ({r.lab_code}): He correction ({corr:.1f} %) is larger than "
                 f"the error ({rel_error:.1f} %), so the ratio matters; used: "
-                f"{'air' if r.ratio is None else format(r.ratio, '.4g')}")
+                f"{'air' if r.ratio is None else f'{r.ratio:.4g} +/- {r.e_ratio:.2g}'}")
         if r.tri <= 0:
             warnings.append(f"step {r.step} ({r.lab_code}): result is not positive")
 
@@ -430,6 +435,8 @@ def provenance(raw, args, dec):
         for step, d in sorted(dec[key].items(), key=lambda x: int(x[0])):
             v = d[value]
             v = ("keep" if v == "" else "air" if v is None else v)
+            if d.get("error") is not None:
+                v = f"{v} +/- {d['error']:.3g}"
             out.append(f"    step {step}: {v}  {d.get('comment', '')}".rstrip())
     return "\n".join(out) + "\n"
 
@@ -797,8 +804,8 @@ def stage_calibration(raw, dec):
 def excess_he_table(raw, dec):
     """Print all samples with their He correction; return the sample records."""
     samples = [r for r in process(raw, dec)[0] if r.typ == "S"]
-    print(f"\n  step  lab code        4He [ccSTP]   {'3He/4He used':14s}  He corr. [%]  "
-          "result 3He [ccSTP]  error [%]")
+    print(f"\n  step  lab code        4He [ccSTP]   {'3He/4He used':14s}  {'+/-':8s}  "
+          "He corr. [%]  result 3He [ccSTP]  error [%]")
     for r in samples:
         if r.q_he4 < 0:
             ratio = "none (4He<0)"
@@ -806,10 +813,27 @@ def excess_he_table(raw, dec):
             ratio = f"{AIR_RATIO:.3e} air"
         else:
             ratio = f"{r.ratio:.3e}"
-        print(f"  {r.step:4d}  {r.lab_code:14s}  {r.q_he4:11.2e}   {ratio:14s}  "
+        error = "" if r.ratio is None or r.q_he4 < 0 else f"{r.e_ratio:.1e}"
+        print(f"  {r.step:4d}  {r.lab_code:14s}  {r.q_he4:11.2e}   {ratio:14s}  {error:8s}  "
               f"{100 * (r.q_he3 - r.tri) / r.tri:12.1f}  {r.tri:18.4e}  "
               f"{abs(100 * r.e_tri / r.tri):9.1f}")
     return samples
+
+
+def ask_uncertainty(ratio):
+    """Uncertainty of a ratio, typed as a value or as a percentage of the ratio."""
+    while True:
+        a = ask("  Uncertainty of this ratio (a value, or percent such as 10%): ")
+        try:
+            v = float(a.rstrip("% ")) * (ratio / 100 if a.endswith("%") else 1)
+            if v >= 0 and math.isfinite(v):
+                if v <= ratio * 10:
+                    return v
+                print("  That is more than ten times the ratio itself. Please check.")
+                continue
+        except ValueError:
+            pass
+        print("  Please type a number, e.g. 2e-9 or 10%.")
 
 
 def decide_ratio(raw, dec, step):
@@ -819,13 +843,16 @@ def decide_ratio(raw, dec, step):
         if value is not None and not 1e-9 <= value <= 1e-3:
             print("  That is not a plausible 3He/4He ratio (expected e.g. 1.384e-6).")
             continue
+        entry = {"ratio": value}
+        if value is not None:
+            entry["error"] = ask_uncertainty(value)
         trial = copy.deepcopy(dec)
-        trial["ratios"][str(step)] = {"ratio": value}
+        trial["ratios"][str(step)] = entry
         excess_he_table(raw, trial)
         if ask_choice(f"\n  Accept the new correction of step {step}?", ["y", "n"]) == "y":
             break
     comment = ask("  Reason (optional): ")
-    dec["ratios"][str(step)] = {"ratio": value, "comment": comment}
+    dec["ratios"][str(step)] = dict(entry, comment=comment)
 
 
 def stage_excess_he(raw, dec):
@@ -920,7 +947,10 @@ def main():
         if ngdb.exists() and ask_choice(f"{ngdb} exists. Overwrite?", ["y", "n"]) == "n":
             sys.exit("Nothing written.")
 
-    meas, bl, cal = process(raw, dec)
+    try:
+        meas, bl, cal = process(raw, dec)
+    except ValueError as e:
+        sys.exit(f"Cannot process: {e}.")
     report = make_report(run, meas, bl, cal, dec) + provenance(raw, args, dec)
 
     outdir.mkdir(parents=True, exist_ok=True)
@@ -929,7 +959,7 @@ def main():
                for r in meas if r.typ == "S"])
 
     cols = ["step", "name", "date", "typ", "cal", "lab_code", "sample", "flag",
-            "ratio", "method", "n_points", "he4", "e_he4", "he3", "e_he3",
+            "ratio", "e_ratio", "method", "n_points", "he4", "e_he4", "he3", "e_he3",
             "net_he4", "e_net_he4", "net_he3", "e_net_he3", "q_he4", "e_q_he4",
             "q_he3", "e_q_he3", "tri", "e_tri", "note"]
     write_csv(outdir / f"{run}_details.csv", cols,

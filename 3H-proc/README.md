@@ -64,8 +64,9 @@ another ratio for a sample. Either way:
 
     result = 3He - ratio * 4He        (blank-corrected amounts; no correction if 4He <= 0)
 
-With your own ratio, the error is enlarged by half of the difference between the
-two corrections.
+With your own ratio you also give its uncertainty (a value or a percentage). It is
+propagated into the error of the result: 4He * uncertainty of the ratio. No
+uncertainty is assigned to the air ratio.
 
 ## Calculation
 
