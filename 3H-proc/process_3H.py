@@ -835,7 +835,8 @@ def stage_excess_he(raw, dec):
     for r in samples:
         print(f"  {r.step:4d}  {r.lab_code:14s}  {r.q_he4:11.2e}   "
               f"{100 * (r.q_he3 - r.tri) / r.tri:13.1f}    {abs(100 * r.e_tri / r.tri):13.1f}")
-    print("\nThe ratio matters where the He correction is not small compared with the error.")
+    print("\nThe correction shown assumes air. A 3He/4He ratio above air makes it "
+          "proportionally larger.")
     own = [str(r.step) for r in samples if r.ratio is not None]
     if own:
         print(f"Already using a ratio you chose: step {', '.join(own)}.")
