@@ -85,6 +85,10 @@ uncertainty is assigned to the air ratio.
 The constants are at the top of the script. If a change can alter results,
 increase `VERSION`.
 
+## Validation
+
+See [VALIDATION.md](VALIDATION.md) for the comparison with the reference processing of TR287.
+
 ## Test
 
     python3 -m unittest discover tests
