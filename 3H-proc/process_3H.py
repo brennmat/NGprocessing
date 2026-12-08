@@ -659,13 +659,18 @@ def stage_blanks(raw, dec):
     blanks = [r for r in apply_decisions(raw, dec) if r.typ == "B"]
 
     def table(max_he3=None, max_he4=None):
-        top = max(max(r.he3 for r in blanks), 1e-9)
-        print("  step  3He [Hz]                                4He [A]   flag")
+        def bar(value, gas):
+            top = max(max(getattr(r, gas) for r in blanks), 1e-30)
+            return "#" * max(0, round(20 * value / top))
+
+        print("  (bars: linear from zero, each isotope scaled to its largest blank)")
+        print(f"  step  {'3He [Hz]':30s}   {'4He [A]':30s}   flag")
         for r in blanks:
-            bar = "#" * max(0, round(25 * r.he3 / top))
             flag = dec["flags"].get(str(r.step), {}).get("flag") or "-"
             w = ", ".join(blank_warnings(r, max_he3, max_he4)) if max_he3 else ""
-            print(f"  {r.step:4d}  {r.he3:8.3f}  {bar:25s}  {r.he4:12.2e}   {flag:4s} {w}")
+            line = (f"  {r.step:4d}  {r.he3:8.3f}  {bar(r.he3, 'he3'):20s}   "
+                    f"{r.he4:8.2e}  {bar(r.he4, 'he4'):20s}   {flag:4s} {w}")
+            print(line.rstrip())
 
     table()
     samples = [r for r in apply_decisions(raw, dec) if r.typ == "S"]
