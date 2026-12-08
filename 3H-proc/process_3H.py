@@ -26,12 +26,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "4.4.0"      # increase whenever a change can alter results
+VERSION = "4.5.0"      # increase whenever a change can alter results
 
 # --------------------------------------------------------------------------
 # Constants
 # --------------------------------------------------------------------------
-AIR_HZ_PER_A = 5.7e12            # 3He signal per 4He signal for air
 AIR_RATIO = 1.384e-6             # 3He/4He of air
 MEAN_AIR_HE = 5e-11              # ccSTP 4He, used with a manual ratio
 
@@ -314,14 +313,21 @@ def robust_limit(values):
     return med + 2 * 1.4826 * st.median(abs(v - med) for v in values)
 
 
-def blank_warnings(r, max_he3, max_he4):
+def air_signal_ratio(cal, std):
+    """Ion beam ratio 3He [Hz] / 4He [A] expected for air: the ratio measured in the
+    calibrations (blank-corrected), scaled from the standard's 3He/4He to that of air."""
+    measured = cal["he3"]["net"] / cal["he4"]["net"]
+    return measured * AIR_RATIO / (std["he3"] / std["he4"])
+
+
+def blank_warnings(r, max_he3, max_he4, air):
     """Reasons to look at a blank."""
     w = []
     if abs(r.he4) > max_he4:
         w.append("4He high: air leak or incomplete extraction?")
     if abs(r.he3) > max_he3:
         w.append("3He blank high")
-    if abs(r.he3 - r.he4 * AIR_HZ_PER_A) > max_he3:
+    if abs(r.he3 - r.he4 * air) > max_he3:
         w.append("incomplete extraction?")
     return w
 
@@ -347,8 +353,10 @@ def make_report(run, meas, bl, cal, dec):
       f"{robust_limit([r.he4 for r in blanks]):.2e} A")
     p("  step  3He [Hz]  4He [A]    flag  warnings")
     for r in blanks:
-        w = blank_warnings(r, max_he3, max_he4)
+        w = blank_warnings(r, max_he3, max_he4, air_signal_ratio(cal, std))
         p(f"  {r.step:4d}  {r.he3:8.3f}  {r.he4:9.2e}  {r.flag or '-':4s}  {', '.join(w)}")
+    p(f"  air in ion beam units (from the calibrations): "
+      f"{air_signal_ratio(cal, std):.4g} Hz/A")
     p(f"  mean of {bl['n']} good blanks: 3He {bl['he3']:.3f} +/- {bl['sd_he3']:.3f} Hz, "
       f"4He {bl['he4']:.2e} +/- {bl['sd_he4']:.2e} A")
 
@@ -416,8 +424,7 @@ def provenance(raw, args, dec):
            f"3He {dec['standard']['he3']:.6e} ccSTP",
            "  depletion factor per shot (raw files): "
            + ", ".join(str(v) for v in sorted({r.depletion_header for r in raw})),
-           f"  constants: AIR_HZ_PER_A={AIR_HZ_PER_A:g}",
-           f"             AIR_RATIO={AIR_RATIO:g} MEAN_AIR_HE={MEAN_AIR_HE:g}"]
+           f"  constants: AIR_RATIO={AIR_RATIO:g} MEAN_AIR_HE={MEAN_AIR_HE:g}"]
     if dec["as_blank"]:
         out.append(f"  samples used as blanks: steps {dec['as_blank']}")
     for title, key, value in (("flags", "flags", "flag"), ("He ratios", "ratios", "ratio")):
@@ -581,7 +588,56 @@ def blank_effect(raw, dec, step):
         print(f"    {label:20s} {s.method:12s} {s.net_he3:8.3f} +/- {s.e_net_he3:.3f} Hz")
 
 
+def current_air_ratio(raw, dec):
+    meas = apply_decisions(raw, dec)
+    cal = calibration(meas, blank_stats(meas), dec["standard"])
+    return air_signal_ratio(cal, dec["standard"])
+
+
+def blank_ratios(raw, dec, step):
+    """Compare 3He/4He of a blank with air and with the gas measured before it."""
+    meas = apply_decisions(raw, dec)
+    air = current_air_ratio(raw, dec)
+    blanks = [r for r in meas if r.typ == "B"]
+    i = next(k for k, r in enumerate(meas) if r.step == step)
+    b = meas[i]
+
+    def typical(gas):
+        values = [getattr(r, gas) for r in blanks]
+        median = st.median(values)
+        return median, 1.4826 * st.median(abs(v - median) for v in values)
+
+    (med3, mad3), (med4, mad4) = typical("he3"), typical("he4")
+
+    def line(label, he3, he4, e_he3=None, e_he4=None):
+        x_air = he3 / he4 / air
+        text = f"    {label:38s} {x_air * AIR_RATIO:9.2e}  {x_air:6.1f}"
+        if e_he3 is not None:
+            error = math.hypot(e_he3 / he4, he3 * e_he4 / he4 ** 2) / air
+            text += f" +/- {error:.1f}"
+        print(text)
+
+    print("  3He/4He from the ion beam ratios, scaled with the calibrations:")
+    print(f"    {'':38s} {'3He/4He':>9s}  {'x air':>6s}")
+    print(f"    {'air':38s} {AIR_RATIO:9.2e}  {1:6.1f}")
+    if b.he4 > 0:
+        line("this blank, total", b.he3, b.he4)
+    excess3, excess4 = b.he3 - med3, b.he4 - med4
+    e3, e4 = math.hypot(b.e_he3, mad3), math.hypot(b.e_he4, mad4)
+    if excess4 > 2 * e4:
+        line("this blank, excess over median blank", excess3, excess4, e3, e4)
+    else:
+        print("    this blank has no clear 4He excess over the median blank")
+    before = next((r for r in reversed(meas[:i]) if r.typ in ("S", "C", "C2")), None)
+    if before is not None and before.he4 > med4:
+        kind = "sample" if before.typ == "S" else "calibration"
+        line(f"gas before: {kind} step {before.step}",
+             before.he3 - med3, before.he4 - med4)
+    print("  Excess near air points to a leak; near the gas before, to incomplete extraction.")
+
+
 def decide_blank(raw, dec, step):
+    blank_ratios(raw, dec, step)
     blank_effect(raw, dec, step)
     while True:
         a = ask_choice("  Decision: k = keep, u = incomplete extraction, x = discard, "
@@ -669,6 +725,7 @@ def blank_bar(value, values, width=20):
 def stage_blanks(raw, dec):
     title("2. What is an acceptable blank?")
     blanks = [r for r in apply_decisions(raw, dec) if r.typ == "B"]
+    air = current_air_ratio(raw, dec)
 
     def table(max_he3=None, max_he4=None):
         def bar(value, gas):
@@ -677,7 +734,7 @@ def stage_blanks(raw, dec):
         print(f"  step  {'3He [Hz]':30s}   {'4He [A]':30s}   flag")
         for r in blanks:
             flag = dec["flags"].get(str(r.step), {}).get("flag") or "-"
-            w = ", ".join(blank_warnings(r, max_he3, max_he4)) if max_he3 else ""
+            w = ", ".join(blank_warnings(r, max_he3, max_he4, air)) if max_he3 else ""
             line = (f"  {r.step:4d}  {r.he3:8.3f}  {bar(r.he3, 'he3'):20s}   "
                     f"{r.he4:8.2e}  {bar(r.he4, 'he4'):20s}   {flag:4s} {w}")
             print(line.rstrip())
@@ -691,13 +748,13 @@ def stage_blanks(raw, dec):
     print()
     table(max_he3, max_he4)
 
-    suspicious = [r for r in blanks if blank_warnings(r, max_he3, max_he4)]
+    suspicious = [r for r in blanks if blank_warnings(r, max_he3, max_he4, air)]
     if not suspicious:
         print("\nNo blank exceeds the limits.")
     for r in suspicious:
         print(f"\nBlank step {r.step}: 3He {r.he3:.3f} Hz (air-corrected "
-              f"{r.he3 - r.he4 * AIR_HZ_PER_A:.3f} Hz), 4He {r.he4:.2e} A")
-        print("  Warnings: " + ", ".join(blank_warnings(r, max_he3, max_he4)))
+              f"{r.he3 - r.he4 * air:.3f} Hz), 4He {r.he4:.2e} A")
+        print("  Warnings: " + ", ".join(blank_warnings(r, max_he3, max_he4, air)))
         decide_blank(raw, dec, r.step)
 
     steps = [r.step for r in blanks]

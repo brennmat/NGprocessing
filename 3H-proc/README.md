@@ -42,6 +42,10 @@ and the depletion factor per shot (`bottle` line).
 
 ## Blank decisions
 
+For each blank you judge, its 3He/4He is compared with air and with the gas measured
+before it. The air value in ion beam units is the 3He/4He signal ratio of the run's
+calibrations, scaled from the standard's 3He/4He (raw files) to 1.384e-6.
+
 | choice | meaning |
 |---|---|
 | keep | normal blank: the preceding sample is corrected with it |
