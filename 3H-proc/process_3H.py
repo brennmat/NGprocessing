@@ -319,21 +319,6 @@ def robust_limit(values):
     return med + 3 * 1.4826 * st.median(abs(v - med) for v in values)
 
 
-def is_calibration(r):
-    """By file name, so that ignored calibrations are recognised too."""
-    return re.search(r"C\d+\.3H$", r.name, re.I) is not None
-
-
-def usual_readings(meas):
-    """Typical number of 3He readings of samples and blanks."""
-    return st.median(r.n_points for r in meas if not is_calibration(r))
-
-
-def is_short(r, typical):
-    # calibrations are often stopped early on purpose: they have plenty of He
-    return not is_calibration(r) and r.n_points < 0.8 * typical
-
-
 def blank_warnings(r, max_he3, max_he4):
     """Columns R, S, T of the sheet."""
     w = []
@@ -398,11 +383,6 @@ def make_report(run, meas, bl, cal, dec):
     for r in meas:
         if r.typ == "X":
             warnings.append(f"step {r.step} ({r.name}) ignored: {r.note or 'flag X'}")
-    typical = usual_readings(meas)
-    for r in meas:
-        if r.typ != "X" and is_short(r, typical):
-            warnings.append(f"step {r.step} ({r.name}): only {r.n_points} 3He readings "
-                            f"(typical: {typical:g})")
     steps = [r.step for r in meas]
     gaps = sorted(set(range(min(steps), max(steps) + 1)) - set(steps))
     if gaps:
@@ -550,7 +530,6 @@ def try_set(raw, dec, key, step, value):
 
 def stage_measurements(raw, dec):
     title("1. Which measurements are used?")
-    typical = usual_readings(raw)
 
     def show():
         meas = apply_decisions(raw, dec)
@@ -558,13 +537,10 @@ def stage_measurements(raw, dec):
               "3He     lab code / sample")
         print(f"{'':73s}readings")
         for r in meas:
-            note = ""
-            if is_short(r, typical):
-                note = f"  <- fewer 3He readings than usual ({typical:g})"
             label = f"{r.lab_code} {r.sample}".strip()
             print(f"  {r.step:4d}  {r.typ:4s}  {r.date}  {r.cal:4d}  {r.he3:8.3f}  "
                   f"{r.e_he3:6.3f}  {r.he4:10.3e}  {r.e_he4:8.1e}  {r.n_points:5d}     "
-                  f"{label}{note}")
+                  f"{label}".rstrip())
 
     show()
     for r in raw:
