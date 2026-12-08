@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "5.0.0"      # increase whenever a change can alter results
+VERSION = "5.1.0"      # increase whenever a change can alter results
 
 # --------------------------------------------------------------------------
 # Constants
@@ -794,30 +794,35 @@ def stage_calibration(raw, dec):
             show()
 
 
-def sample_line(s):
-    return (f"{s.tri:.4e} +/- {s.e_tri:.2e} ccSTP "
-            f"(correction {s.q_he3 - s.tri:+.2e} ccSTP subtracted)")
+def excess_he_table(raw, dec):
+    """Print all samples with their He correction; return the sample records."""
+    samples = [r for r in process(raw, dec)[0] if r.typ == "S"]
+    print(f"\n  step  lab code        4He [ccSTP]   {'3He/4He used':14s}  He corr. [%]  "
+          "result 3He [ccSTP]  error [%]")
+    for r in samples:
+        if r.q_he4 < 0:
+            ratio = "none (4He<0)"
+        elif r.ratio is None:
+            ratio = f"{AIR_RATIO:.3e} air"
+        else:
+            ratio = f"{r.ratio:.3e}"
+        print(f"  {r.step:4d}  {r.lab_code:14s}  {r.q_he4:11.2e}   {ratio:14s}  "
+              f"{100 * (r.q_he3 - r.tri) / r.tri:12.1f}  {r.tri:18.4e}  "
+              f"{abs(100 * r.e_tri / r.tri):9.1f}")
+    return samples
 
 
 def decide_ratio(raw, dec, step):
-    def result(ratio):
-        trial = copy.deepcopy(dec)
-        trial["ratios"][str(step)] = {"ratio": ratio}
-        return next(r for r in process(raw, trial)[0] if r.step == step)
-
-    s = result(None)
-    print(f"  4He {s.q_he4:.3e} ccSTP, 3He before He correction {s.q_he3:.4e} ccSTP")
-    print(f"  With the air ratio {AIR_RATIO:g}: {sample_line(s)}")
     while True:
         value = ask_number(f"  3He/4He ratio of the excess He: [a] air ({AIR_RATIO:g}), "
                            "or type a value: ", {"a": None})
-        if value is not None:
-            if not 1e-9 <= value <= 1e-3:
-                print("  That is not a plausible 3He/4He ratio (expected e.g. 1.384e-6).")
-                continue
-            print(f"  With ratio {value:g}: {sample_line(result(value))}")
-            print("  (The error is enlarged, because your ratio differs from air.)")
-        if ask_choice("  Accept?", ["y", "n"]) == "y":
+        if value is not None and not 1e-9 <= value <= 1e-3:
+            print("  That is not a plausible 3He/4He ratio (expected e.g. 1.384e-6).")
+            continue
+        trial = copy.deepcopy(dec)
+        trial["ratios"][str(step)] = {"ratio": value}
+        excess_he_table(raw, trial)
+        if ask_choice(f"\n  Accept the new correction of step {step}?", ["y", "n"]) == "y":
             break
     comment = ask("  Reason (optional): ")
     dec["ratios"][str(step)] = {"ratio": value, "comment": comment}
@@ -826,22 +831,9 @@ def decide_ratio(raw, dec, step):
 def stage_excess_he(raw, dec):
     title("4. Excess He in blank-corrected samples (incomplete degassing, or air leak)")
     print("The water was degassed before the 3He ingrowth, so a sample should contain\n"
-          "almost no 4He. 3He that came with such He is not from tritium and is subtracted.\n")
+          "almost no 4He. 3He that came with such He is not from tritium and is subtracted.")
     dec["ratios"] = dict(dec["ratios"])
-    meas = process(raw, dec)[0]
-    samples = [r for r in meas if r.typ == "S"]
-    print(f"  step  lab code        4He [ccSTP]   {'3He/4He used':16s}  He correction  "
-          "error of result")
-    print(f"{'':55s}[% of result]  [% of result]")
-    for r in samples:
-        if r.q_he4 < 0:
-            ratio = "none (4He < 0)"
-        elif r.ratio is None:
-            ratio = f"{AIR_RATIO:.3e} air"
-        else:
-            ratio = f"{r.ratio:.3e}"
-        print(f"  {r.step:4d}  {r.lab_code:14s}  {r.q_he4:11.2e}   {ratio:16s}  "
-              f"{100 * (r.q_he3 - r.tri) / r.tri:13.1f}  {abs(100 * r.e_tri / r.tri):15.1f}")
+    samples = excess_he_table(raw, dec)
     steps = [r.step for r in samples]
     while True:
         step = ask_step("\nExcess He correction with the 3He/4He ratio shown.\n"
