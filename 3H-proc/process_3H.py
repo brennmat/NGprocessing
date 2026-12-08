@@ -599,7 +599,7 @@ HOW TO CHOOSE A BLANK LIMIT
   - Find the group of normal, low blanks and put the limit just above it. Look for
     a gap in the sorted values.
   - "median + 3 MAD" is a good starting point: a few high blanks hardly move it.
-    (MAD = median absolute deviation, scaled to compare with a standard deviation.)
+    (MAD = median absolute deviation: scatter that outliers hardly affect.)
     Mean and standard deviation are pulled up by the very blanks you want to find.
   - Do not cut into the normal scatter: removing the higher normal blanks makes
     the mean blank too low.
