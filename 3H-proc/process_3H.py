@@ -648,16 +648,29 @@ def choose_blank_limit(label, unit, gas, blanks, samples):
             return limit
 
 
+def blank_bar(value, values, width=20):
+    """Linear bar from zero. If the largest value is extreme (more than twice
+    median + 5 MAD), the scale ends there and longer bars are cut off with ">"."""
+    top = max(values)
+    cap = st.median(values) + 5 * 1.4826 * st.median(
+        abs(v - st.median(values)) for v in values)
+    if 0 < cap < top / 2:
+        top = cap
+    if top <= 0:
+        return ""
+    if value > top:
+        return "#" * (width - 1) + ">"
+    return "#" * max(0, round(width * value / top))
+
+
 def stage_blanks(raw, dec):
     title("2. What is an acceptable blank?")
     blanks = [r for r in apply_decisions(raw, dec) if r.typ == "B"]
 
     def table(max_he3=None, max_he4=None):
         def bar(value, gas):
-            top = max(max(getattr(r, gas) for r in blanks), 1e-30)
-            return "#" * max(0, round(20 * value / top))
+            return blank_bar(value, [getattr(r, gas) for r in blanks])
 
-        print("  (bars: linear from zero, each isotope scaled to its largest blank)")
         print(f"  step  {'3He [Hz]':30s}   {'4He [A]':30s}   flag")
         for r in blanks:
             flag = dec["flags"].get(str(r.step), {}).get("flag") or "-"

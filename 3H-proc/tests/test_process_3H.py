@@ -108,5 +108,19 @@ class TestBlankMethod(unittest.TestCase):
             self.assertEqual(choose_method([S, *following], 0), method)
 
 
+class TestBlankBar(unittest.TestCase):
+    def test_scaling_and_cut_off(self):
+        sys.path.insert(0, str(HERE.parent))
+        from process_3H import blank_bar
+
+        values = [0.4, 0.5, 0.6, 0.8]
+        self.assertEqual(blank_bar(0.8, values), "#" * 20)
+        self.assertEqual(blank_bar(0.4, values), "#" * 10)
+        self.assertEqual(blank_bar(-0.1, values), "")
+        extreme = values + [15.0]
+        self.assertEqual(blank_bar(15.0, extreme), "#" * 19 + ">")
+        self.assertEqual(blank_bar(0.5, extreme), "#" * 5)   # 1 without cut-off
+
+
 if __name__ == "__main__":
     unittest.main()
