@@ -7,7 +7,8 @@ The program is interactive: it asks you to decide which measurements to use, wha
 an acceptable blank is and how to correct samples with excess He. All answers are
 saved in <run>_decisions.json, and the whole session in <run>_log_<time>.txt.
 
-The 4He and 3He amounts of the standard are read from the calibration files.
+The calibration data (4He and 3He amounts of the standard, shot number and
+depletion factor per shot) are read from the raw files.
 
     python3 process_3H.py TR293.zip --outdir results         (interactive)
     python3 process_3H.py TR293.zip --outdir results --replay results/TR293_decisions.json
@@ -27,12 +28,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "3.0.0"      # increase whenever a change can alter results
+VERSION = "3.1.0"      # increase whenever a change can alter results
 
 # --------------------------------------------------------------------------
 # Constants, taken from the Excel sheet
 # --------------------------------------------------------------------------
-DILUTION = 0.999531045           # BE13 depletion factor per calibration shot
 AIR_HZ_PER_A = 5.7e12            # O1   3He signal per 4He signal for air
 AIR_RATIO = 1.384e-6             # BX4  3He/4He of air
 MEAN_AIR_HE = 5e-11              # BY4  ccSTP 4He, used with a manual ratio
@@ -159,13 +159,10 @@ def blank_stats(meas):
 # --------------------------------------------------------------------------
 # Step 3: calibration (columns BF..BS)
 # --------------------------------------------------------------------------
-def standard_amounts(raw, std_he3=None):
+def standard_amounts(raw):
     """ccSTP of 4He and 3He in the standard at cal #0, from the calibration files."""
     amounts = {}
     for gas in ("he4", "he3"):
-        if gas == "he3" and std_he3 is not None:
-            amounts[gas] = std_he3
-            continue
         values = {getattr(r, f"std_{gas}_header") for r in raw if r.typ == "C"}
         if len(values) != 1 or None in values:
             sys.exit(f"The calibration files do not give one common standard {gas} "
@@ -180,9 +177,9 @@ def calibration(meas, bl, std):
         raise ValueError("at least two calibrations are needed")
 
     def at_cal0(r, signal):
-        f = DILUTION ** r.cal
+        f = r.depletion_header ** r.cal
         if r.typ == "C2":
-            f += DILUTION ** (r.cal + 1)
+            f += r.depletion_header ** (r.cal + 1)
         return signal / f
 
     out = {"n": len(cals), "list": []}
@@ -409,14 +406,13 @@ def make_report(run, meas, bl, cal, dec):
         warnings.append(f"missing step numbers: {gaps}")
     for v in sorted({r.std_he3_header for r in meas if r.std_he3_header}):
         if abs(v / std["he3"] - 1) > 1e-6:
-            warnings.append(f"3He standard OVERRIDDEN: raw files give {v:.6e} ccSTP, "
+            warnings.append(f"3He standard from decisions file differs: raw files give {v:.6e} ccSTP, "
                             f"{std['he3']:.6e} was used ({100 * (std['he3'] / v - 1):+.2f} %)")
 
     if len({r.bottle for r in meas}) > 1:
         warnings.append("more than one calibration pipette (bottle) number in this run")
-    for v in sorted({r.depletion_header for r in meas}):
-        if abs(v - DILUTION) > 1e-7:
-            warnings.append(f"depletion factor in raw files is {v}, but {DILUTION} is used")
+    if len({r.depletion_header for r in meas}) > 1:
+        warnings.append("the raw files contain different depletion factors")
 
     p("\nWARNINGS")
     out.extend(f"  {w}" for w in warnings or ["none"])
@@ -440,8 +436,9 @@ def provenance(raw, args, dec):
            f"excess He limit {lim['residual_he']:g} ccSTP",
            f"  standard at cal #0: 4He {dec['standard']['he4']:.6e} ccSTP, "
            f"3He {dec['standard']['he3']:.6e} ccSTP",
-           f"  constants: DILUTION={DILUTION} "
-           f"AIR_HZ_PER_A={AIR_HZ_PER_A:g}",
+           "  depletion factor per shot (raw files): "
+           + ", ".join(str(v) for v in sorted({r.depletion_header for r in raw})),
+           f"  constants: AIR_HZ_PER_A={AIR_HZ_PER_A:g}",
            f"             AIR_RATIO={AIR_RATIO:g} MEAN_AIR_HE={MEAN_AIR_HE:g}"]
     if dec["as_blank"]:
         out.append(f"  samples used as blanks: steps {dec['as_blank']}")
@@ -808,16 +805,7 @@ def main():
     ap.add_argument("--outdir", default=".", help="output folder")
     ap.add_argument("--run", help="run name (default: name of input, e.g. TR293)")
     ap.add_argument("--replay", help="repeat a processing from a saved decisions file")
-    ap.add_argument("--std-he3", type=float, metavar="CCSTP",
-                    help="use this 3He standard amount at cal #0 instead of the value "
-                         "in the raw files (e.g. to reproduce old results)")
     args = ap.parse_args()
-    if args.std_he3 is not None:
-        if args.replay:
-            ap.error("--std-he3 cannot be combined with --replay")
-        if not 1e-15 < args.std_he3 < 1e-11:
-            ap.error("--std-he3 must be an amount in ccSTP, e.g. 1.627661e-13")
-
     started = datetime.now()
     sys.stdout = log = Transcript(sys.stdout)
     print(f"process_3H.py version {VERSION}, started {started:%Y-%m-%d %H:%M:%S}")
@@ -844,9 +832,8 @@ def main():
         if not dec.get("standard"):
             sys.exit("The decisions file is from an older version without standard amounts.")
     else:
-        std = standard_amounts(raw, args.std_he3)
-        print(f"Standard at cal #0: 4He {std['he4']:.6e} ccSTP, 3He {std['he3']:.6e} ccSTP"
-              + ("" if args.std_he3 is None else "  (3He set with --std-he3)"))
+        std = standard_amounts(raw)
+        print(f"Standard at cal #0: 4He {std['he4']:.6e} ccSTP, 3He {std['he3']:.6e} ccSTP")
         dec = interactive(raw, run, std)
         if ngdb.exists() and ask_choice(f"{ngdb} exists. Overwrite?", ["y", "n"]) == "n":
             sys.exit("Nothing written.")

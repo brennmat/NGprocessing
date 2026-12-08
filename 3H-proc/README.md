@@ -31,11 +31,11 @@ answers, the raw file checksums, the results and the processing record. The time
 the name keeps earlier logs from being overwritten. No log is written if you quit
 without writing results.
 
-## Standard gas
+## Calibration data
 
-The 4He and 3He amounts at cal #0 are read from the headers of the calibration files
-(`standard he 4`, `standard He 3`). `--std-he3 VALUE` replaces the 3He amount; this
-is recorded in the log and reported as a warning.
+Taken from the raw files, not entered by hand: the 4He and 3He amounts of the standard
+at cal #0 (`standard he 4`, `standard He 3` in the calibration files), the shot number
+and the depletion factor per shot (`bottle` line).
 
 ## Blank decisions
 
@@ -69,10 +69,7 @@ increase `VERSION`.
 
     python3 -m unittest discover tests
 
-The TR287 tests check (replayed and interactive) that the program gives the same
-results as the original Excel processing of that run. Run them after every change.
-The reference data are not published: without `TR287.zip`, `TR287_decisions.json`
-and `TR287_expected.csv` in `tests/`, those tests are skipped.
-
-If constants are changed on purpose, these tests will fail until the reference
-values are updated.
+Run after every change. Measurement data do not belong in this repository, so the
+TR287 reference data are kept elsewhere: in the folder given by the environment
+variable `NGPROC_TESTDATA`, or else in `NGprocessing_testdata/3H-proc` next to the
+repository folder. Without them, the TR287 tests are skipped.

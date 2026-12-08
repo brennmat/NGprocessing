@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
-"""Regression test: TR287 must reproduce the results of TR287_FINAL.xls.
+"""Tests for process_3H.py.
 
 Run with:  python3 -m unittest discover tests
+
+The TR287 tests need reference data, which are kept outside the repository. They are
+looked for in the folder given by the environment variable NGPROC_TESTDATA, or else
+in NGprocessing_testdata/3H-proc next to the repository folder.
 """
 import csv
+import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -12,7 +18,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DATA = ("TR287.zip", "TR287_decisions.json", "TR287_expected.csv")
-HAVE_DATA = all((HERE / name).exists() for name in DATA)
+TESTDATA = Path(os.environ.get(
+    "NGPROC_TESTDATA", HERE.parents[2] / "NGprocessing_testdata" / "3H-proc"))
+HAVE_DATA = all((TESTDATA / name).exists() for name in DATA)
 
 
 def read(path):
@@ -20,12 +28,24 @@ def read(path):
         return list(csv.DictReader(f, delimiter=";"))
 
 
-@unittest.skipUnless(HAVE_DATA, "TR287 reference data not present (not published)")
+@unittest.skipUnless(HAVE_DATA, "TR287 reference data not found (kept outside the repository)")
 class TestTR287(unittest.TestCase):
     def test_replay_matches_excel(self):
-        self.check(["--replay", str(HERE / "TR287_decisions.json")], "")
+        """The decisions file holds the 3He standard amount used in the Excel sheet."""
+        got, ngdb = self.run_tool(["--replay", str(TESTDATA / "TR287_decisions.json")])
+        expected = read(TESTDATA / "TR287_expected.csv")
+        self.assertEqual([r["lab_code_tri"] for r in ngdb],
+                         [r["lab_code"] for r in expected])
+        for e in expected:
+            g = got[e["step"]]
+            self.assertEqual(g["method"], e["method"], e["lab_code"])
+            # the sheet's depletion factor differs from the raw files in the 9th digit
+            for key in ("tri", "e_tri"):
+                self.assertAlmostEqual(float(g[key]) / float(e[key]), 1, places=5,
+                                       msg=f"{e['lab_code']} {key}")
 
-    def test_interactive_matches_excel(self):
+    def test_interactive_matches_replay(self):
+        """Entering the TR287 decisions by hand, with the standard of the raw files."""
         answers = [
             "6", "bad calibration", "",           # 1. ignore step 6
             "1", "1",                             # 2. limits of the sheet
@@ -37,14 +57,23 @@ class TestTR287(unittest.TestCase):
             "a", "y", "",                         # step 2: air ratio
             "", "w",
         ]
-        # the Excel sheet used another 3He standard amount than the raw files
-        self.check(["--std-he3", "1.659717895e-13"], "\n".join(answers) + "\n")
+        entered, _ = self.run_tool([], "\n".join(answers) + "\n")
 
-    def check(self, options, stdin):
+        dec = json.loads((TESTDATA / "TR287_decisions.json").read_text())
+        dec["standard"]["he3"] = 1.627661e-13     # value in the TR287 raw files
+        dec["ratios"]["2"]["ratio"] = None
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "decisions.json"
+            path.write_text(json.dumps(dec))
+            replayed, _ = self.run_tool(["--replay", str(path)])
+        for step, r in replayed.items():
+            self.assertEqual(entered[step]["tri"], r["tri"], step)
+
+    def run_tool(self, options, stdin=""):
         with tempfile.TemporaryDirectory() as tmp:
             subprocess.run(
                 [sys.executable, "-B", str(HERE.parent / "process_3H.py"),
-                 str(HERE / "TR287.zip"), "--outdir", tmp, *options],
+                 str(TESTDATA / "TR287.zip"), "--outdir", tmp, *options],
                 input=stdin, text=True, check=True, capture_output=True)
             got = {r["step"]: r for r in read(Path(tmp) / "TR287_details.csv")}
             ngdb = read(Path(tmp) / "NGDB_287.csv")
@@ -53,15 +82,7 @@ class TestTR287(unittest.TestCase):
             log = logs[0].read_text(encoding="utf-8")
             for part in ("PROCESSING RECORD", "SAMPLES", "DATABASE FILE"):
                 self.assertIn(part, log)
-        expected = read(HERE / "TR287_expected.csv")
-        self.assertEqual([r["lab_code_tri"] for r in ngdb],
-                         [r["lab_code"] for r in expected])
-        for e in expected:
-            g = got[e["step"]]
-            self.assertEqual(g["method"], e["method"], e["lab_code"])
-            for key in ("tri", "e_tri"):
-                self.assertAlmostEqual(float(g[key]) / float(e[key]), 1, places=9,
-                                       msg=f"{e['lab_code']} {key}")
+        return got, ngdb
 
 
 class TestBlankMethod(unittest.TestCase):
