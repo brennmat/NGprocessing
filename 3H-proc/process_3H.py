@@ -841,6 +841,10 @@ def stage_excess_he(raw, dec):
     dec["ratios"] = dict(dec["ratios"])
     meas = process(raw, dec)[0]
     samples = [r for r in meas if r.typ == "S"]
+    print(f"He correction shown here assumes the air ratio (3He/4He = {AIR_RATIO:g}).")
+    own = [str(r.step) for r in samples if r.ratio is not None]
+    if own:
+        print(f"Except step {', '.join(own)}: the ratio you chose before is used.")
     print("  step  lab code        4He [ccSTP]   He correction    error of result")
     print(f"{'':37s}[% of result]    [% of result]")
     for r in samples:
