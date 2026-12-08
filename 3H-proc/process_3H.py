@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "4.3.0"      # increase whenever a change can alter results
+VERSION = "4.4.0"      # increase whenever a change can alter results
 
 # --------------------------------------------------------------------------
 # Constants
@@ -311,7 +311,7 @@ def process(raw, dec):
 # --------------------------------------------------------------------------
 def robust_limit(values):
     med = st.median(values)
-    return med + 3 * 1.4826 * st.median(abs(v - med) for v in values)
+    return med + 2 * 1.4826 * st.median(abs(v - med) for v in values)
 
 
 def blank_warnings(r, max_he3, max_he4):
@@ -342,7 +342,7 @@ def make_report(run, meas, bl, cal, dec):
 
     p("\nBLANKS")
     p(f"  limits used: 3He {max_he3:g} Hz, 4He {max_he4:g} A")
-    p(f"  median + 3 scaled MAD of this run: 3He "
+    p(f"  median + 2 scaled MAD of this run: 3He "
       f"{robust_limit([r.he3 for r in blanks]):.2f} Hz, 4He "
       f"{robust_limit([r.he4 for r in blanks]):.2e} A")
     p("  step  3He [Hz]  4He [A]    flag  warnings")
@@ -488,8 +488,8 @@ def ask_number(prompt, options=None):
                 return v
         except ValueError:
             pass
-        print("  Please type a positive number"
-              + (f" or one of: {', '.join(options)}" if options else "") + ".")
+        keys = ", ".join(k or "Enter" for k in options)
+        print("  Please type a positive number" + (f" or: {keys}" if keys else "") + ".")
 
 
 def ask_step(prompt, steps):
@@ -598,7 +598,7 @@ HOW TO CHOOSE A BLANK LIMIT
   to judge; you decide what happens to each of them.
   - Find the group of normal, low blanks and put the limit just above it. Look for
     a gap in the sorted values.
-  - "median + 3 MAD" is a good starting point: a few high blanks hardly move it.
+  - The default is "median + 2 MAD": a few high blanks hardly move it.
     (MAD = median absolute deviation: scatter that outliers hardly affect.)
     Mean and standard deviation are pulled up by the very blanks you want to find.
   - Do not cut into the normal scatter: removing the higher normal blanks makes
@@ -634,8 +634,11 @@ def choose_blank_limit(label, unit, gas, blanks, samples):
         print(f"    {name:28s} {fmt(value):>10s}   {above(value):6d}")
 
     while True:
-        limit = ask_number(f"{label} limit in {unit}: [m] {robust:g} (median + 3 MAD), "
-                           "or type a value: ", {"m": robust} if robust > 0 else None)
+        if robust > 0:
+            limit = ask_number(f"{label} limit in {unit}: [Enter] {robust:g} "
+                               "(median + 2 MAD), or type a value: ", {"": robust})
+        else:
+            limit = ask_number(f"{label} limit in {unit}: ")
         within = [v for v in values if abs(v) <= limit]
         high = [r.step for r in blanks if abs(getattr(r, gas)) > limit]
         text = f"  Limit {limit:g} {unit}: {len(within)} blanks within"
