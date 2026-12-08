@@ -32,12 +32,13 @@ class TestTR287(unittest.TestCase):
             # blanks above the limits: 3, 5, 29, 31, 33, 41, 43 -> "u"
             *["u", ""] * 7,
             "20", "u", "", "",                    # one more blank by hand
-            "", "1",                              # 3. calibrations, standard
+            "",                                   # 3. calibrations
             "1",                                  # 4. excess He limit
             "a", "y", "",                         # step 2: air ratio
             "", "w",
         ]
-        self.check([], "\n".join(answers) + "\n")
+        # the Excel sheet used another 3He standard amount than the raw files
+        self.check(["--std-he3", "1.659717895e-13"], "\n".join(answers) + "\n")
 
     def check(self, options, stdin):
         with tempfile.TemporaryDirectory() as tmp:
@@ -47,6 +48,11 @@ class TestTR287(unittest.TestCase):
                 input=stdin, text=True, check=True, capture_output=True)
             got = {r["step"]: r for r in read(Path(tmp) / "TR287_details.csv")}
             ngdb = read(Path(tmp) / "NGDB_287.csv")
+            logs = list(Path(tmp).glob("TR287_log_*.txt"))
+            self.assertEqual(len(logs), 1)
+            log = logs[0].read_text(encoding="utf-8")
+            for part in ("PROCESSING RECORD", "SAMPLES", "DATABASE FILE"):
+                self.assertIn(part, log)
         expected = read(HERE / "TR287_expected.csv")
         self.assertEqual([r["lab_code_tri"] for r in ngdb],
                          [r["lab_code"] for r in expected])

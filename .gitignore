@@ -9,6 +9,7 @@
 NGDB_*.csv
 *_details.csv
 *_report.txt
+*_log_*.txt
 *_decisions.json
 *_expected.csv
 results/

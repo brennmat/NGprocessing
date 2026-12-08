@@ -13,7 +13,7 @@ The program asks you, in this order:
 1. **Measurements:** what to ignore; samples without a lab code (ignore, or use as blank).
 2. **Blanks:** the 3He and 4He limits (sheet value, value from this run, or your own),
    then a decision for every blank above them, and for any other blank you choose.
-3. **Calibrations:** which to use, and the 3He/4He ratio of the standard.
+3. **Calibrations:** which to use.
 4. **Excess He:** the 4He limit, then the 3He/4He ratio for each sample above it.
 5. **Review:** write the results, redo a section, or quit.
 
@@ -23,6 +23,19 @@ into the database.
 All answers are saved in `<run>_decisions.json`. To repeat exactly the same processing:
 
     python3 process_3H.py TR293.zip --outdir results --replay results/TR293_decisions.json
+
+## Log file
+
+Each processing saves `<run>_log_<time>.txt` with everything shown on screen, your
+answers, the raw file checksums, the results and the processing record. The time in
+the name keeps earlier logs from being overwritten. No log is written if you quit
+without writing results.
+
+## Standard gas
+
+The 4He and 3He amounts at cal #0 are read from the headers of the calibration files
+(`standard he 4`, `standard He 3`). `--std-he3 VALUE` replaces the 3He amount; this
+is recorded in the log and reported as a warning.
 
 ## Blank decisions
 
@@ -43,15 +56,13 @@ rest has your ratio, and the error is enlarged.
 
 1. Mean and standard deviation of all blanks not flagged `u` or `x`.
 2. Calibrations referred to cal #0 (signal / depletion^cal#), averaged, minus the
-   mean blank; this gives ccSTP per A (4He) and per Hz (3He).
+   mean blank; with the standard amounts this gives ccSTP per A (4He) and per Hz (3He).
 3. Sample blank correction, chosen from the flags of the following blank(s):
    `S-B1`, `S-mB`, `S+B1-2mB`, `S+B1-2B2`, `S+B1+B2-3mB`.
 4. Conversion to ccSTP.
 5. Subtraction of 3He belonging to residual 4He (air ratio, or manual ratio).
 
-The standard amount of 4He (1.12181e-7 ccSTP at cal #0) is taken over from the sheet
-and the raw files; the script does not derive it. The constants are at the top of
-the script. If a change can alter results,
+The constants are at the top of the script. If a change can alter results,
 increase `VERSION`.
 
 ## Test

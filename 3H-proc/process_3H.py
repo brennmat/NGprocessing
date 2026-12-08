@@ -4,8 +4,10 @@ Process a 3He-ingrowth (tritium) run from the raw *.3H files, following the logi
 of the Excel sheet "FINAL 3H". Column letters in the comments refer to that sheet.
 
 The program is interactive: it asks you to decide which measurements to use, what
-an acceptable blank is, which 3He standard value applies and how to correct
-samples with excess He. All answers are saved in <run>_decisions.json.
+an acceptable blank is and how to correct samples with excess He. All answers are
+saved in <run>_decisions.json, and the whole session in <run>_log_<time>.txt.
+
+The 4He and 3He amounts of the standard are read from the calibration files.
 
     python3 process_3H.py TR293.zip --outdir results         (interactive)
     python3 process_3H.py TR293.zip --outdir results --replay results/TR293_decisions.json
@@ -25,13 +27,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "2.0.0"      # increase whenever a change can alter results
+VERSION = "3.0.0"      # increase whenever a change can alter results
 
 # --------------------------------------------------------------------------
 # Constants, taken from the Excel sheet
 # --------------------------------------------------------------------------
-STD_HE4 = 1.12181e-7             # BE5  ccSTP 4He in the standard at cal #0
-SHEET_STD_RATIO = 1.4795e-6      # BE10 3He/4He of the standard, as in the sheet
 DILUTION = 0.999531045           # BE13 depletion factor per calibration shot
 AIR_HZ_PER_A = 5.7e12            # O1   3He signal per 4He signal for air
 AIR_RATIO = 1.384e-6             # BX4  3He/4He of air
@@ -56,6 +56,7 @@ class Meas:
     lab_code: str = ""
     sample: str = ""
     n_points: int = 0        # number of 3He peak readings
+    std_he4_header: float = None
     std_he3_header: float = None
     bottle: int = 0
     depletion_header: float = None
@@ -132,9 +133,10 @@ def parse_file(name, text):
     stickers = [s.strip() for s in re.findall(r"^sticker\s+(.*)$", text, re.M)]
     if typ == "S" and len(stickers) >= 2:
         r.lab_code, r.sample = stickers[0], stickers[1]
-    std = re.search(r"^standard\s+he\s*3\s+(\S+)", text, re.M | re.I)
-    if std:
-        r.std_he3_header = float(std[1])
+    for isotope, attribute in (("4", "std_he4_header"), ("3", "std_he3_header")):
+        std = re.search(rf"^standard\s+he\s*{isotope}\s+(\S+)", text, re.M | re.I)
+        if std:
+            setattr(r, attribute, float(std[1]))
     return r
 
 
@@ -157,7 +159,22 @@ def blank_stats(meas):
 # --------------------------------------------------------------------------
 # Step 3: calibration (columns BF..BS)
 # --------------------------------------------------------------------------
-def calibration(meas, bl, std_ratio):
+def standard_amounts(raw, std_he3=None):
+    """ccSTP of 4He and 3He in the standard at cal #0, from the calibration files."""
+    amounts = {}
+    for gas in ("he4", "he3"):
+        if gas == "he3" and std_he3 is not None:
+            amounts[gas] = std_he3
+            continue
+        values = {getattr(r, f"std_{gas}_header") for r in raw if r.typ == "C"}
+        if len(values) != 1 or None in values:
+            sys.exit(f"The calibration files do not give one common standard {gas} "
+                     f"amount: {values}")
+        amounts[gas] = values.pop()
+    return amounts
+
+
+def calibration(meas, bl, std):
     cals = [r for r in meas if r.typ in ("C", "C2")]
     if len(cals) < 2:
         raise ValueError("at least two calibrations are needed")
@@ -171,8 +188,8 @@ def calibration(meas, bl, std_ratio):
     out = {"n": len(cals), "list": []}
     for r in cals:
         out["list"].append((r, at_cal0(r, r.he4), at_cal0(r, r.he3)))
-    for key, idx, std, sd_blank in (("he4", 1, STD_HE4, bl["sd_he4"]),
-                                    ("he3", 2, STD_HE4 * std_ratio, bl["sd_he3"])):
+    for key, idx, std, sd_blank in (("he4", 1, std["he4"], bl["sd_he4"]),
+                                    ("he3", 2, std["he3"], bl["sd_he3"])):
         v = [c[idx] for c in out["list"]]
         mean, sd = st.mean(v), st.stdev(v)
         net = mean - bl[key]                      # BK5 / BR5
@@ -266,7 +283,7 @@ def residual_he_correction(s):
 # --------------------------------------------------------------------------
 def new_decisions():
     return {"limits": {"he3_blank": None, "he4_blank": None, "residual_he": None},
-            "std_he3_ratio": None,
+            "standard": None,    # {"he4": ccSTP, "he3": ccSTP} at cal #0
             "as_blank": [], # steps named as sample, but used as blank
             "flags": {},    # step -> {"flag": "", "u", "x", "m", "X", "c2"}
             "ratios": {}}   # step -> {"ratio": None (air) or value}
@@ -298,7 +315,7 @@ def apply_decisions(raw, dec):
 def process(raw, dec):
     meas = apply_decisions(raw, dec)
     bl = blank_stats(meas)
-    cal = calibration(meas, bl, dec["std_he3_ratio"] or SHEET_STD_RATIO)
+    cal = calibration(meas, bl, dec["standard"])
     for i, r in enumerate(meas):
         if r.typ == "S":
             if not r.lab_code:
@@ -333,13 +350,15 @@ def make_report(run, meas, bl, cal, dec):
     max_he3 = dec["limits"]["he3_blank"]
     max_he4 = dec["limits"]["he4_blank"]
     he_limit = dec["limits"]["residual_he"]
-    std_he3 = STD_HE4 * dec["std_he3_ratio"]
+    std = dec["standard"]
     out = []
     p = out.append
     blanks = [r for r in meas if r.typ == "B"]
     samples = [r for r in meas if r.typ == "S"]
 
     p(f"Run {run}: {len(samples)} samples, {len(blanks)} blanks, {cal['n']} calibrations")
+
+    p(f"Standard at cal #0: 4He {std['he4']:.6e} ccSTP, 3He {std['he3']:.6e} ccSTP")
 
     p("\nBLANKS")
     p(f"  limits used: 3He {max_he3:g} Hz, 4He {max_he4:g} A")
@@ -389,9 +408,9 @@ def make_report(run, meas, bl, cal, dec):
     if gaps:
         warnings.append(f"missing step numbers: {gaps}")
     for v in sorted({r.std_he3_header for r in meas if r.std_he3_header}):
-        if abs(v / std_he3 - 1) > 0.001:
-            warnings.append(f"3He standard in raw file header is {v:.6e} ccSTP, but "
-                            f"{std_he3:.6e} was chosen ({100 * (std_he3 / v - 1):+.2f} %)")
+        if abs(v / std["he3"] - 1) > 1e-6:
+            warnings.append(f"3He standard OVERRIDDEN: raw files give {v:.6e} ccSTP, "
+                            f"{std['he3']:.6e} was used ({100 * (std['he3'] / v - 1):+.2f} %)")
 
     if len({r.bottle for r in meas}) > 1:
         warnings.append("more than one calibration pipette (bottle) number in this run")
@@ -419,8 +438,9 @@ def provenance(raw, args, dec):
            f"  decisions: {'replayed from ' + Path(args.replay).name if args.replay else 'entered interactively'}",
            f"  blank limits: 3He {lim['he3_blank']:g} Hz, 4He {lim['he4_blank']:g} A; "
            f"excess He limit {lim['residual_he']:g} ccSTP",
-           f"  3He/4He of standard: {dec['std_he3_ratio']:.7g}",
-           f"  constants: STD_HE4={STD_HE4:.6e} DILUTION={DILUTION} "
+           f"  standard at cal #0: 4He {dec['standard']['he4']:.6e} ccSTP, "
+           f"3He {dec['standard']['he3']:.6e} ccSTP",
+           f"  constants: DILUTION={DILUTION} "
            f"AIR_HZ_PER_A={AIR_HZ_PER_A:g}",
            f"             AIR_RATIO={AIR_RATIO:g} MEAN_AIR_HE={MEAN_AIR_HE:g}"]
     if dec["as_blank"]:
@@ -435,6 +455,29 @@ def provenance(raw, args, dec):
 
 
 # --------------------------------------------------------------------------
+# Log file: everything printed and typed
+# --------------------------------------------------------------------------
+class Transcript:
+    """Pass output on to the terminal and keep a copy for the log file."""
+
+    def __init__(self, stream):
+        self.stream, self.parts = stream, []
+
+    def write(self, text):
+        self.parts.append(text)
+        return self.stream.write(text)
+
+    def flush(self):
+        self.stream.flush()
+
+    def record(self, text):
+        self.parts.append(text)
+
+    def text(self):
+        return "".join(self.parts)
+
+
+# --------------------------------------------------------------------------
 # Interactive session
 # --------------------------------------------------------------------------
 def ask(prompt):
@@ -442,7 +485,9 @@ def ask(prompt):
         answer = input(prompt).strip()
     except (EOFError, KeyboardInterrupt):
         sys.exit("\nAborted, nothing written.")
-    if not sys.stdin.isatty():
+    if sys.stdin.isatty():
+        sys.stdout.record(answer + "\n")   # already visible on the terminal
+    else:
         print(answer)
     return answer
 
@@ -492,7 +537,7 @@ def try_set(raw, dec, key, step, value):
     dec[key][str(step)] = value
     try:
         meas = apply_decisions(raw, dec)
-        calibration(meas, blank_stats(meas), SHEET_STD_RATIO)
+        calibration(meas, blank_stats(meas), dec["standard"])
         return True
     except ValueError as e:
         print(f"  Not possible: {e}.")
@@ -634,11 +679,11 @@ def stage_blanks(raw, dec):
 
 
 def stage_calibration(raw, dec):
-    title("3. Calibrations and 3He standard")
+    title("3. Calibrations")
 
     def show():
         meas = apply_decisions(raw, dec)
-        cal = calibration(meas, blank_stats(meas), SHEET_STD_RATIO)
+        cal = calibration(meas, blank_stats(meas), dec["standard"])
         print("  step  cal#  4He at cal#0 [A]  dev %   3He at cal#0 [Hz]  dev %   use")
         used = {r.step: (r, a, b) for r, a, b in cal["list"]}
         for r in meas:
@@ -655,24 +700,13 @@ def stage_calibration(raw, dec):
     while True:
         step = ask_step("\nCalibration step to change (Enter = continue): ", cal_steps)
         if step is None:
-            break
+            return
         a = ask_choice("  c = one pipette volume, c2 = two volumes, i = ignore",
                        ["c", "c2", "i"])
         comment = ask("  Reason (optional): ")
         flag = {"c": "", "c2": "c2", "i": "X"}[a]
         if try_set(raw, dec, "flags", step, {"flag": flag, "comment": comment}):
             show()
-
-    headers = sorted({r.std_he3_header for r in raw if r.std_he3_header})
-    options = {"1": SHEET_STD_RATIO}
-    text = f"[1] {SHEET_STD_RATIO:.7g} (Excel sheet)"
-    if headers:
-        options["2"] = float(f"{headers[0] / STD_HE4:.7g}")
-        text += f", [2] {options['2']:.7g} (raw file header)"
-        if len(headers) > 1:
-            print("  WARNING: the raw files contain different 3He standard values.")
-    print("\n3He/4He ratio of the calibration standard. All 3He results scale with it.")
-    dec["std_he3_ratio"] = ask_number(f"  {text}, or type a value: ", options)
 
 
 def sample_line(s):
@@ -735,8 +769,9 @@ def stage_excess_he(raw, dec):
 STAGES = [stage_measurements, stage_blanks, stage_calibration, stage_excess_he]
 
 
-def interactive(raw, run):
+def interactive(raw, run, std):
     dec = new_decisions()
+    dec["standard"] = std
     for stage in STAGES:
         stage(raw, dec)
     while True:
@@ -773,13 +808,30 @@ def main():
     ap.add_argument("--outdir", default=".", help="output folder")
     ap.add_argument("--run", help="run name (default: name of input, e.g. TR293)")
     ap.add_argument("--replay", help="repeat a processing from a saved decisions file")
+    ap.add_argument("--std-he3", type=float, metavar="CCSTP",
+                    help="use this 3He standard amount at cal #0 instead of the value "
+                         "in the raw files (e.g. to reproduce old results)")
     args = ap.parse_args()
+    if args.std_he3 is not None:
+        if args.replay:
+            ap.error("--std-he3 cannot be combined with --replay")
+        if not 1e-15 < args.std_he3 < 1e-11:
+            ap.error("--std-he3 must be an amount in ccSTP, e.g. 1.627661e-13")
+
+    started = datetime.now()
+    sys.stdout = log = Transcript(sys.stdout)
+    print(f"process_3H.py version {VERSION}, started {started:%Y-%m-%d %H:%M:%S}")
+    print(f"command: {' '.join(sys.argv[1:])}")
 
     run = args.run or Path(args.input).resolve().stem
     raw = [parse_file(n, t) for n, t in read_input(args.input).items()]
     raw.sort(key=lambda r: r.step)
     if len({r.step for r in raw}) != len(raw):
         sys.exit("Duplicate step numbers: is there more than one run in the input?")
+
+    print("raw files (sha256):")
+    for r in raw:
+        print(f"  {r.name}  {r.sha256}")
 
     outdir = Path(args.outdir)
     number = re.sub(r"^\D+", "", run) or run
@@ -789,8 +841,13 @@ def main():
         dec = json.loads(Path(args.replay).read_text(encoding="utf-8"))
         if dec.get("input_fingerprint") != fingerprint(raw):
             sys.exit("The decisions file belongs to different raw data.")
+        if not dec.get("standard"):
+            sys.exit("The decisions file is from an older version without standard amounts.")
     else:
-        dec = interactive(raw, run)
+        std = standard_amounts(raw, args.std_he3)
+        print(f"Standard at cal #0: 4He {std['he4']:.6e} ccSTP, 3He {std['he3']:.6e} ccSTP"
+              + ("" if args.std_he3 is None else "  (3He set with --std-he3)"))
+        dec = interactive(raw, run, std)
         if ngdb.exists() and ask_choice(f"{ngdb} exists. Overwrite?", ["y", "n"]) == "n":
             sys.exit("Nothing written.")
 
@@ -815,8 +872,16 @@ def main():
         (outdir / f"{run}_decisions.json").write_text(
             json.dumps(dec, indent=2) + "\n", encoding="utf-8")
 
-    print(f"\nWritten to {outdir}/: {ngdb.name}, {run}_details.csv, {run}_report.txt"
-          + ("" if args.replay else f", {run}_decisions.json"))
+    logfile = outdir / f"{run}_log_{started:%Y%m%d-%H%M%S-%f}.txt"
+    if args.replay:
+        print("\n" + report)
+    else:
+        print(provenance(raw, args, dec))   # the report was shown in the review
+    print("DATABASE FILE")
+    print(ngdb.read_text(encoding="utf-8"))
+    print(f"Written to {outdir}/: {ngdb.name}, {run}_details.csv, {run}_report.txt"
+          + ("" if args.replay else f", {run}_decisions.json") + f", {logfile.name}")
+    logfile.write_text(log.text(), encoding="utf-8")
 
 
 if __name__ == "__main__":
