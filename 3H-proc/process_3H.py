@@ -26,13 +26,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "4.6.0"      # increase whenever a change can alter results
+VERSION = "5.0.0"      # increase whenever a change can alter results
 
 # --------------------------------------------------------------------------
 # Constants
 # --------------------------------------------------------------------------
 AIR_RATIO = 1.384e-6             # 3He/4He of air
-MEAN_AIR_HE = 5e-11              # ccSTP 4He, used with a manual ratio
 
 
 @dataclass
@@ -244,17 +243,16 @@ def to_amounts(s, cal):
 
 
 def residual_he_correction(s):
-    if s.ratio is None:
-        if s.q_he4 < 0:
-            s.tri, s.e_tri = s.q_he3, s.e_q_he3
-        else:
-            s.tri = s.q_he3 - AIR_RATIO * s.q_he4
-            s.e_tri = math.hypot(s.e_q_he3, AIR_RATIO * s.e_q_he4)
+    """Subtract the 3He that came with the 4He of the sample (none if 4He <= 0)."""
+    ratio = AIR_RATIO if s.ratio is None else s.ratio
+    he4 = max(s.q_he4, 0.0)
+    s.tri = s.q_he3 - ratio * he4
+    if s.q_he4 < 0:
+        s.e_tri = s.e_q_he3
     else:
-        s.tri = (s.q_he3 - AIR_RATIO * MEAN_AIR_HE
-                 - s.ratio * (s.q_he4 - MEAN_AIR_HE))
-        s.e_tri = math.sqrt(s.e_q_he3**2 + (s.ratio * s.e_q_he4)**2
-                            + ((AIR_RATIO - s.ratio) / 2 * s.q_he4)**2)
+        # the last term is zero for air; otherwise it allows for the unsure ratio
+        s.e_tri = math.sqrt(s.e_q_he3**2 + (ratio * s.e_q_he4)**2
+                            + ((AIR_RATIO - ratio) / 2 * he4)**2)
 
 
 # --------------------------------------------------------------------------
@@ -424,7 +422,7 @@ def provenance(raw, args, dec):
            f"3He {dec['standard']['he3']:.6e} ccSTP",
            "  depletion factor per shot (raw files): "
            + ", ".join(str(v) for v in sorted({r.depletion_header for r in raw})),
-           f"  constants: AIR_RATIO={AIR_RATIO:g} MEAN_AIR_HE={MEAN_AIR_HE:g}"]
+           f"  constants: AIR_RATIO={AIR_RATIO:g}"]
     if dec["as_blank"]:
         out.append(f"  samples used as blanks: steps {dec['as_blank']}")
     for title, key, value in (("flags", "flags", "flag"), ("He ratios", "ratios", "ratio")):
@@ -818,8 +816,7 @@ def decide_ratio(raw, dec, step):
                 print("  That is not a plausible 3He/4He ratio (expected e.g. 1.384e-6).")
                 continue
             print(f"  With ratio {value:g}: {sample_line(result(value))}")
-            print(f"  ({MEAN_AIR_HE:g} ccSTP of the 4He is taken as air "
-                  "and the error is enlarged.)")
+            print("  (The error is enlarged, because your ratio differs from air.)")
         if ask_choice("  Accept?", ["y", "n"]) == "y":
             break
     comment = ask("  Reason (optional): ")

@@ -59,9 +59,13 @@ calibrations, scaled from the standard's 3He/4He (raw files) to 1.384e-6.
 4He found in a sample was left from degassing the water, or came in through a leak.
 The 3He that came with it is not from tritium and is subtracted.
 
-Either the air ratio (3He/4He = 1.384e-6) or a ratio you type in. With your own
-ratio, 5e-11 ccSTP of the 4He is taken as air, the
-rest has your ratio, and the error is enlarged.
+All samples are corrected with the air ratio (3He/4He = 1.384e-6), unless you type
+another ratio for a sample. Either way:
+
+    result = 3He - ratio * 4He        (blank-corrected amounts; no correction if 4He <= 0)
+
+With your own ratio, the error is enlarged by half of the difference between the
+two corrections.
 
 ## Calculation
 
