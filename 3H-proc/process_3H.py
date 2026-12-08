@@ -236,7 +236,7 @@ def blank_correct(meas, i, bl):
 
 
 # --------------------------------------------------------------------------
-# Step 5: convert to ccSTP (BT..BW) and correct for residual He
+# Step 5: convert to ccSTP and correct for residual He
 # --------------------------------------------------------------------------
 def to_amounts(s, cal):
     for gas in ("he4", "he3"):
