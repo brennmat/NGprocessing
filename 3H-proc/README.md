@@ -13,7 +13,8 @@ The input is the folder with the `*.3H` files of one run; its name is used as th
 The program asks you, in this order:
 
 1. **Measurements:** overview; for samples without a lab code: ignore, or use as blank.
-2. **Blanks:** the 3He and 4He limits (sheet value, value from this run, or your own),
+2. **Blanks:** statistics and guidance, then the 3He and 4He limits (lab default, median + 3 MAD
+   of this run, or your own),
    then a decision for every blank above them, and for any other blank you choose.
 3. **Calibrations:** which to use.
 4. **Excess He:** the 4He limit, then the 3He/4He ratio for each sample above it.
@@ -51,7 +52,7 @@ and the depletion factor per shot (`bottle` line).
 ## Excess He
 
 Either the air ratio (3He/4He = 1.384e-6) or a ratio you type in. With your own
-ratio the calculation follows Excel column BY: 5e-11 ccSTP 4He is taken as air, the
+ratio, 5e-11 ccSTP of the 4He is taken as air, the
 rest has your ratio, and the error is enlarged.
 
 ## Calculation

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """
-Process a 3He-ingrowth (tritium) run from the raw *.3H files, following the logic
-of the Excel sheet "FINAL 3H". Column letters in the comments refer to that sheet.
+Process a 3He-ingrowth (tritium) run from the raw *.3H files.
 
 The program is interactive: it asks you to decide which measurements to use, what
 an acceptable blank is and how to correct samples with excess He. All answers are
@@ -27,18 +26,18 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "4.1.0"      # increase whenever a change can alter results
+VERSION = "4.2.0"      # increase whenever a change can alter results
 
 # --------------------------------------------------------------------------
-# Constants, taken from the Excel sheet
+# Constants
 # --------------------------------------------------------------------------
-AIR_HZ_PER_A = 5.7e12            # O1   3He signal per 4He signal for air
-AIR_RATIO = 1.384e-6             # BX4  3He/4He of air
-MEAN_AIR_HE = 5e-11              # BY4  ccSTP 4He, used with a manual ratio
+AIR_HZ_PER_A = 5.7e12            # 3He signal per 4He signal for air
+AIR_RATIO = 1.384e-6             # 3He/4He of air
+MEAN_AIR_HE = 5e-11              # ccSTP 4He, used with a manual ratio
 # Values offered as choices; the user decides which ones apply
-SHEET_RESIDUAL_HE_LIMIT = 2e-10  # BX3  ccSTP 4He
-SHEET_HE3_BLANK_LIMIT = 1.5      # P17  Hz
-SHEET_HE4_BLANK_LIMIT = 1e-14    # Q17  A
+DEFAULT_EXCESS_HE_LIMIT = 2e-10  # ccSTP 4He
+DEFAULT_HE3_BLANK_LIMIT = 1.5    # Hz
+DEFAULT_HE4_BLANK_LIMIT = 1e-14  # A
 
 
 @dataclass
@@ -60,20 +59,20 @@ class Meas:
     bottle: int = 0
     depletion_header: float = None
     sha256: str = ""
-    flag: str = ""           # u, x, m  (column U)
-    ratio: float = None      # column BY
+    flag: str = ""           # blank decision: u, x, m
+    ratio: float = None      # 3He/4He of excess He (None: air)
     note: str = ""
-    method: str = ""         # column AF
+    method: str = ""         # blank correction method
     # results
-    net_he4: float = None    # BA/BB
+    net_he4: float = None
     e_net_he4: float = None
-    net_he3: float = None    # BC/BD
+    net_he3: float = None
     e_net_he3: float = None
-    q_he4: float = None      # BT/BU
+    q_he4: float = None
     e_q_he4: float = None
-    q_he3: float = None      # BV/BW
+    q_he3: float = None
     e_q_he3: float = None
-    tri: float = None        # CB/CC
+    tri: float = None
     e_tri: float = None
 
 
@@ -129,7 +128,7 @@ def parse_file(name, data):
 
 
 # --------------------------------------------------------------------------
-# Step 2: blank statistics (columns V..AE)
+# Step 2: blank statistics
 # --------------------------------------------------------------------------
 def blank_stats(meas):
     good = [r for r in meas if r.typ == "B" and r.flag not in ("u", "x")]
@@ -137,15 +136,15 @@ def blank_stats(meas):
         raise ValueError("at least two good blanks are needed")
     return dict(
         n=len(good),
-        he4=st.mean(r.he4 for r in good),      # Y5
-        sd_he4=st.stdev(r.he4 for r in good),  # Z13
-        he3=st.mean(r.he3 for r in good),      # AD5
-        sd_he3=st.stdev(r.he3 for r in good),  # AE13
+        he4=st.mean(r.he4 for r in good),      # mean 4He of good blanks
+        sd_he4=st.stdev(r.he4 for r in good),
+        he3=st.mean(r.he3 for r in good),    
+        sd_he3=st.stdev(r.he3 for r in good),
     )
 
 
 # --------------------------------------------------------------------------
-# Step 3: calibration (columns BF..BS)
+# Step 3: calibration
 # --------------------------------------------------------------------------
 def standard_amounts(raw):
     """ccSTP of 4He and 3He in the standard at cal #0, from the calibration files."""
@@ -177,19 +176,19 @@ def calibration(meas, bl, std):
                                     ("he3", 2, std["he3"], bl["sd_he3"])):
         v = [c[idx] for c in out["list"]]
         mean, sd = st.mean(v), st.stdev(v)
-        net = mean - bl[key]                      # BK5 / BR5
-        err = math.hypot(sd, sd_blank)            # BL5 / BS5
-        factor = std / net                        # BK11 / BR11
+        net = mean - bl[key]                      # blank-corrected signal at cal #0
+        err = math.hypot(sd, sd_blank)            # calibration scatter and blank scatter
+        factor = std / net                        # ccSTP per signal unit
         out[key] = dict(mean=mean, sd=sd, net=net, err=err,
                         factor=factor, e_factor=factor * err / net)
     return out
 
 
 # --------------------------------------------------------------------------
-# Step 4: blank correction of the samples (columns AF..BD)
+# Step 4: blank correction of the samples
 # --------------------------------------------------------------------------
 def choose_method(meas, i):
-    """Same decision tree as column AF."""
+    """Choose the correction from the flags of the following blank(s)."""
     b1 = meas[i + 1] if i + 1 < len(meas) else None
     b2 = meas[i + 2] if i + 2 < len(meas) else None
     if b1 is None or b1.typ != "B":
@@ -237,7 +236,7 @@ def blank_correct(meas, i, bl):
 
 
 # --------------------------------------------------------------------------
-# Step 5: convert to ccSTP (BT..BW) and correct for residual He (CB, CC)
+# Step 5: convert to ccSTP (BT..BW) and correct for residual He
 # --------------------------------------------------------------------------
 def to_amounts(s, cal):
     for gas in ("he4", "he3"):
@@ -320,7 +319,7 @@ def robust_limit(values):
 
 
 def blank_warnings(r, max_he3, max_he4):
-    """Columns R, S, T of the sheet."""
+    """Reasons to look at a blank."""
     w = []
     if abs(r.he4) > max_he4:
         w.append("air? (4He high)")
@@ -597,6 +596,64 @@ def decide_blank(raw, dec, step):
             return
 
 
+BLANK_GUIDANCE = """
+HOW TO CHOOSE A BLANK LIMIT
+  The limit changes no result by itself. It selects the blanks you will be asked
+  to judge; you decide what happens to each of them.
+  - Find the group of normal, low blanks and put the limit just above it. Look for
+    a gap in the sorted values.
+  - "median + 3 MAD" is a good starting point: a few high blanks hardly move it.
+    (MAD = median absolute deviation, scaled to compare with a standard deviation.)
+    Mean and standard deviation are pulled up by the very blanks you want to find.
+  - Do not cut into the normal scatter: removing the higher normal blanks makes
+    the mean blank too low.
+  - Compare with the blank level you know from earlier runs. If all blanks of this
+    run are high, a limit derived from this run will not show it."""
+
+
+def choose_blank_limit(label, unit, gas, blanks, samples, default):
+    fmt = (lambda v: f"{v:.3f}") if gas == "he3" else (lambda v: f"{v:.2e}")
+    values = sorted(getattr(r, gas) for r in blanks)
+    median = st.median(values)
+    mad = 1.4826 * st.median(abs(v - median) for v in values)
+    robust = float(f"{robust_limit(values):.3g}")
+
+    def above(limit):
+        return sum(abs(v) > limit for v in values)
+
+    print(f"\n{label} BLANKS [{unit}], {len(values)} measurements, sorted:")
+    for k in range(0, len(values), 8):
+        print("    " + "  ".join(fmt(v) for v in values[k:k + 8]))
+    print(f"  median {fmt(median)}   MAD {fmt(mad)}   (robust)")
+    print(f"  mean   {fmt(st.mean(values))}   std. dev. {fmt(st.stdev(values))}   "
+          "(sensitive to high blanks)")
+    print(f"  smallest value {fmt(values[0])}, largest {fmt(values[-1])}")
+    if samples:
+        signal = [getattr(r, gas) for r in samples]
+        print(f"  for comparison, sample signals: {fmt(min(signal))} to {fmt(max(signal))}")
+    print("  possible limits:                 value       blanks above")
+    for name, value in (("median + 2 MAD", median + 2 * mad),
+                        ("median + 3 MAD", median + 3 * mad),
+                        ("median + 5 MAD", median + 5 * mad),
+                        ("lab default", default)):
+        print(f"    {name:28s} {fmt(value):>10s}   {above(value):6d}")
+
+    while True:
+        limit = ask_number(f"{label} limit in {unit}: [1] {default:g} (lab default), "
+                           f"[2] {robust:g} (median + 3 MAD), or type a value: ",
+                           {"1": default, "2": robust})
+        within = [v for v in values if abs(v) <= limit]
+        high = [r.step for r in blanks if abs(getattr(r, gas)) > limit]
+        text = f"  Limit {limit:g} {unit}: {len(within)} blanks within"
+        if len(within) > 1:
+            text += (f" (mean {fmt(st.mean(within))}, std. dev. "
+                     f"{fmt(st.stdev(within))})")
+        print(text + (f"; above: step {', '.join(map(str, high))}" if high
+                      else "; none above"))
+        if ask_choice("  Use this limit?", ["y", "n"]) == "y":
+            return limit
+
+
 def stage_blanks(raw, dec):
     title("2. What is an acceptable blank?")
     blanks = [r for r in apply_decisions(raw, dec) if r.typ == "B"]
@@ -611,17 +668,12 @@ def stage_blanks(raw, dec):
             print(f"  {r.step:4d}  {r.he3:8.3f}  {bar:25s}  {r.he4:12.2e}   {flag:4s} {w}")
 
     table()
-    mad3 = robust_limit([r.he3 for r in blanks])
-    mad4 = robust_limit([r.he4 for r in blanks])
-    print("\nBlanks above the limits will be shown to you one by one.")
-    max_he3 = ask_number(
-        f"3He limit in Hz: [1] {SHEET_HE3_BLANK_LIMIT:g} (Excel sheet), "
-        f"[2] {mad3:.3g} (median + 3 MAD of this run), or type a value: ",
-        {"1": SHEET_HE3_BLANK_LIMIT, "2": float(f"{mad3:.3g}")})
-    max_he4 = ask_number(
-        f"4He limit in A:  [1] {SHEET_HE4_BLANK_LIMIT:g} (Excel sheet), "
-        f"[2] {mad4:.3g} (median + 3 MAD of this run), or type a value: ",
-        {"1": SHEET_HE4_BLANK_LIMIT, "2": float(f"{mad4:.3g}")})
+    samples = [r for r in apply_decisions(raw, dec) if r.typ == "S"]
+    print(BLANK_GUIDANCE)
+    max_he3 = choose_blank_limit("3He", "Hz", "he3", blanks, samples,
+                                 DEFAULT_HE3_BLANK_LIMIT)
+    max_he4 = choose_blank_limit("4He", "A", "he4", blanks, samples,
+                                 DEFAULT_HE4_BLANK_LIMIT)
     dec["limits"]["he3_blank"], dec["limits"]["he4_blank"] = max_he3, max_he4
     print()
     table(max_he3, max_he4)
@@ -696,7 +748,7 @@ def decide_ratio(raw, dec, step):
                 print("  That is not a plausible 3He/4He ratio (expected e.g. 1.384e-6).")
                 continue
             print(f"  With ratio {value:g}: {sample_line(result(value))}")
-            print(f"  (As in the Excel sheet, {MEAN_AIR_HE:g} ccSTP 4He is taken as air "
+            print(f"  ({MEAN_AIR_HE:g} ccSTP of the 4He is taken as air "
                   "and the error is enlarged.)")
         if ask_choice("  Accept?", ["y", "n"]) == "y":
             break
@@ -714,8 +766,8 @@ def stage_excess_he(raw, dec):
         print(f"  {r.step:4d}  {r.lab_code:14s}  {r.q_he4:11.2e}  "
               f"{100 * (r.q_he3 - r.tri) / r.tri:8.1f}")
     limit = ask_number(f"\n4He amount above which a sample has excess He, in ccSTP: "
-                       f"[1] {SHEET_RESIDUAL_HE_LIMIT:g} (Excel sheet), or type a value: ",
-                       {"1": SHEET_RESIDUAL_HE_LIMIT})
+                       f"[1] {DEFAULT_EXCESS_HE_LIMIT:g} (lab default), or type a value: ",
+                       {"1": DEFAULT_EXCESS_HE_LIMIT})
     dec["limits"]["residual_he"] = limit
     excess = [r for r in samples if r.q_he4 > limit]
     if not excess:

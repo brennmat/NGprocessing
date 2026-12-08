@@ -30,8 +30,8 @@ def read(path):
 
 @unittest.skipUnless(HAVE_DATA, "TR287 reference data not found (kept outside the repository)")
 class TestTR287(unittest.TestCase):
-    def test_replay_matches_excel(self):
-        """The decisions file holds the 3He standard amount used in the Excel sheet."""
+    def test_replay_matches_reference(self):
+        """The decisions file holds the 3He standard amount used for the reference."""
         got, ngdb = self.run_tool(["--replay", str(TESTDATA / "TR287_decisions.json")])
         expected = read(TESTDATA / "TR287_expected.csv")
         self.assertEqual([r["lab_code_tri"] for r in ngdb],
@@ -39,7 +39,7 @@ class TestTR287(unittest.TestCase):
         for e in expected:
             g = got[e["step"]]
             self.assertEqual(g["method"], e["method"], e["lab_code"])
-            # the sheet's depletion factor differs from the raw files in the 9th digit
+            # the reference used a depletion factor differing in the 9th digit
             for key in ("tri", "e_tri"):
                 self.assertAlmostEqual(float(g[key]) / float(e[key]), 1, places=5,
                                        msg=f"{e['lab_code']} {key}")
@@ -47,7 +47,7 @@ class TestTR287(unittest.TestCase):
     def test_interactive_matches_replay(self):
         """Entering the TR287 decisions by hand, with the standard of the raw files."""
         answers = [
-            "1", "1",                             # 2. limits of the sheet
+            "1", "y", "1", "y",                   # 2. default limits
             # blanks above the limits: 3, 5, 29, 31, 33, 41, 43 -> "u"
             *["u", ""] * 7,
             "20", "u", "", "",                    # one more blank by hand
@@ -85,7 +85,7 @@ class TestTR287(unittest.TestCase):
 
 
 class TestBlankMethod(unittest.TestCase):
-    """The decision tree of column AF."""
+    """The choice of the blank correction method."""
 
     def test_all_cases(self):
         sys.path.insert(0, str(HERE.parent))
