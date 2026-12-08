@@ -551,11 +551,17 @@ def stage_measurements(raw, dec):
 
     def show():
         meas = apply_decisions(raw, dec)
-        print("  step  type  date      cal#  3He [Hz]   4He [A]    readings  lab code / sample")
+        print("  step  type  date      cal#  3He [Hz]   +/-       4He [A]     +/-       "
+              "3He     lab code / sample")
+        print(f"{'':73s}readings")
         for r in meas:
-            short = "  (short!)" if r.n_points < 0.8 * typical else ""
+            note = ""
+            if r.n_points < 0.8 * typical:
+                note = f"  <- fewer 3He readings than usual ({typical:g})"
+            label = f"{r.lab_code} {r.sample}".strip()
             print(f"  {r.step:4d}  {r.typ:4s}  {r.date}  {r.cal:4d}  {r.he3:8.3f}  "
-                  f"{r.he4:10.2e}  {r.n_points:5d}     {r.lab_code} {r.sample}{short}")
+                  f"{r.e_he3:6.3f}  {r.he4:10.3e}  {r.e_he4:8.1e}  {r.n_points:5d}     "
+                  f"{label}{note}")
 
     show()
     for r in raw:
