@@ -830,16 +830,18 @@ def stage_excess_he(raw, dec):
     dec["ratios"] = dict(dec["ratios"])
     meas = process(raw, dec)[0]
     samples = [r for r in meas if r.typ == "S"]
-    print("  step  lab code        4He [ccSTP]   He correction    error of result")
-    print(f"{'':37s}[% of result]    [% of result]")
+    print(f"  step  lab code        4He [ccSTP]   {'3He/4He used':16s}  He correction  "
+          "error of result")
+    print(f"{'':55s}[% of result]  [% of result]")
     for r in samples:
-        print(f"  {r.step:4d}  {r.lab_code:14s}  {r.q_he4:11.2e}   "
-              f"{100 * (r.q_he3 - r.tri) / r.tri:13.1f}    {abs(100 * r.e_tri / r.tri):13.1f}")
-    print("\nThe correction shown assumes air. A 3He/4He ratio above air makes it "
-          "proportionally larger.")
-    own = [str(r.step) for r in samples if r.ratio is not None]
-    if own:
-        print(f"Already using a ratio you chose: step {', '.join(own)}.")
+        if r.q_he4 < 0:
+            ratio = "none (4He < 0)"
+        elif r.ratio is None:
+            ratio = f"{AIR_RATIO:.3e} air"
+        else:
+            ratio = f"{r.ratio:.3e}"
+        print(f"  {r.step:4d}  {r.lab_code:14s}  {r.q_he4:11.2e}   {ratio:16s}  "
+              f"{100 * (r.q_he3 - r.tri) / r.tri:13.1f}  {abs(100 * r.e_tri / r.tri):15.1f}")
     steps = [r.step for r in samples]
     while True:
         step = ask_step("\nAll samples are corrected with the air 3He/4He ratio. Sample step to "
