@@ -6,7 +6,11 @@ concentrations). Needs Python 3.8 or newer, no extra packages.
 
 ## Processing a run
 
-    python3 process_3H.py TR293 --outdir results
+    cd /folder/with/your/data
+    python3 /path/to/NGprocessing/3H-proc/process_3H.py TR293
+
+The output files are written to the folder you run it from (`--outdir` selects another
+one). Run it from your data folder, not from inside this repository.
 
 The input is the folder with the `*.3H` files of one run; its name is used as the run name.
 
@@ -21,12 +25,12 @@ The program asks you, in this order:
    give another 3He/4He ratio for any sample.
 5. **Review:** write the results, redo a section, or quit.
 
-Nothing is written before you confirm in step 5. Then import `results/NGDB_<nnn>.csv`
+Nothing is written before you confirm in step 5. Then import `NGDB_<nnn>.csv`
 into the database.
 
 All answers are saved in `<run>_decisions.json`. To repeat exactly the same processing:
 
-    python3 process_3H.py TR293 --outdir results --replay results/TR293_decisions.json
+    python3 /path/to/NGprocessing/3H-proc/process_3H.py TR293 --replay TR293_decisions.json
 
 ## Log file
 

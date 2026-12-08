@@ -9,8 +9,10 @@ saved in <run>_decisions.json, and the whole session in <run>_log_<time>.txt.
 The calibration data (4He and 3He amounts of the standard, shot number and
 depletion factor per shot) are read from the raw files.
 
-    python3 process_3H.py TR293 --outdir results         (interactive)
-    python3 process_3H.py TR293 --outdir results --replay results/TR293_decisions.json
+    python3 /path/to/process_3H.py TR293         (interactive)
+    python3 /path/to/process_3H.py TR293 --replay TR293_decisions.json
+
+The output files are written to the current folder (or to --outdir).
 """
 
 import argparse
@@ -911,7 +913,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("input", help="folder with the *.3H files of one run")
-    ap.add_argument("--outdir", default=".", help="output folder")
+    ap.add_argument("--outdir", default=".", help="output folder (default: current folder)")
     ap.add_argument("--run", help="run name (default: name of the folder, e.g. TR293)")
     ap.add_argument("--replay", help="repeat a processing from a saved decisions file")
     args = ap.parse_args()
