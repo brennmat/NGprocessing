@@ -835,7 +835,7 @@ HOW TO CHOOSE THE EXCESS He LIMIT
 
 
 def stage_excess_he(raw, dec):
-    title("4. Excess He in the samples (left from degassing, or air leak)")
+    title("4. Excess He in blank-corrected samples (incomplete degassing, or air leak)")
     print("The water was degassed before the 3He ingrowth, so a sample should contain\n"
           "almost no 4He. 3He that came with such He is not from tritium and is subtracted.\n")
     dec["ratios"] = dict(dec["ratios"])
