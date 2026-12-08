@@ -633,7 +633,7 @@ def blank_ratios(raw, dec, step):
         kind = "sample" if before.typ == "S" else "calibration"
         line(f"gas before: {kind} step {before.step}",
              before.he3 - med3, before.he4 - med4)
-    print("  Excess near air points to a leak; near the gas before, to incomplete extraction.")
+    print("  If the blank 3He/4He differs from air, this points to incomplete extraction.")
 
 
 def decide_blank(raw, dec, step):
