@@ -1,0 +1,17 @@
+# measurement data and results are not published
+*.3H
+*.zip
+*.stk
+*.xls
+*.xlsx
+*.ods
+*.docx
+NGDB_*.csv
+*_details.csv
+*_report.txt
+*_decisions.json
+*_expected.csv
+results/
+
+__pycache__/
+*.pyc
