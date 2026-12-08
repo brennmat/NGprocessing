@@ -844,8 +844,8 @@ def stage_excess_he(raw, dec):
               f"{100 * (r.q_he3 - r.tri) / r.tri:13.1f}  {abs(100 * r.e_tri / r.tri):15.1f}")
     steps = [r.step for r in samples]
     while True:
-        step = ask_step("\nAll samples are corrected with the air 3He/4He ratio. Sample step to "
-                        "use another\n3He/4He ratio (Enter = continue): ", steps)
+        step = ask_step("\nExcess He correction with the 3He/4He ratio shown.\n"
+                        "Sample step to use another 3He/4He ratio (Enter = continue): ", steps)
         if step is None:
             return
         s = next(r for r in samples if r.step == step)
