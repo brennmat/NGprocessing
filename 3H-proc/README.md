@@ -6,7 +6,9 @@ concentrations). Needs Python 3.8 or newer, no extra packages.
 
 ## Processing a run
 
-    python3 process_3H.py TR293.zip --outdir results
+    python3 process_3H.py TR293 --outdir results
+
+The input is the folder with the `*.3H` files of one run; its name is used as the run name.
 
 The program asks you, in this order:
 
@@ -22,7 +24,7 @@ into the database.
 
 All answers are saved in `<run>_decisions.json`. To repeat exactly the same processing:
 
-    python3 process_3H.py TR293.zip --outdir results --replay results/TR293_decisions.json
+    python3 process_3H.py TR293 --outdir results --replay results/TR293_decisions.json
 
 ## Log file
 

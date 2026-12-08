@@ -10,8 +10,8 @@ saved in <run>_decisions.json, and the whole session in <run>_log_<time>.txt.
 The calibration data (4He and 3He amounts of the standard, shot number and
 depletion factor per shot) are read from the raw files.
 
-    python3 process_3H.py TR293.zip --outdir results         (interactive)
-    python3 process_3H.py TR293.zip --outdir results --replay results/TR293_decisions.json
+    python3 process_3H.py TR293 --outdir results         (interactive)
+    python3 process_3H.py TR293 --outdir results --replay results/TR293_decisions.json
 """
 
 import argparse
@@ -23,12 +23,11 @@ import math
 import re
 import statistics as st
 import sys
-import zipfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-VERSION = "3.1.0"      # increase whenever a change can alter results
+VERSION = "4.0.0"      # increase whenever a change can alter results
 
 # --------------------------------------------------------------------------
 # Constants, taken from the Excel sheet
@@ -81,31 +80,20 @@ class Meas:
 # --------------------------------------------------------------------------
 # Step 1: read the raw files
 # --------------------------------------------------------------------------
-def read_input(path):
-    """Return {file name: text} for all *.3H files in a folder or zip file."""
-    path = Path(path)
-    files = {}
-    if path.is_dir():
-        for p in path.iterdir():
-            if p.suffix.upper() == ".3H" and not p.name.startswith("._"):
-                files[p.name] = p.read_text(errors="replace")
-    elif zipfile.is_zipfile(path):
-        with zipfile.ZipFile(path) as z:
-            for n in z.namelist():
-                base = n.rsplit("/", 1)[-1]
-                if (base.upper().endswith(".3H") and not base.startswith("._")
-                        and "__MACOSX" not in n):
-                    if base in files:
-                        sys.exit(f"File name occurs twice in zip: {base}")
-                    files[base] = z.read(n).decode(errors="replace")
-    else:
-        sys.exit(f"Not a folder or zip file: {path}")
+def read_input(folder):
+    """Return {file name: content as bytes} for all *.3H files in a folder."""
+    folder = Path(folder)
+    if not folder.is_dir():
+        sys.exit(f"Not a folder: {folder}")
+    files = {p.name: p.read_bytes() for p in folder.iterdir()
+             if p.suffix.upper() == ".3H" and not p.name.startswith("._")}
     if not files:
-        sys.exit(f"No *.3H files in {path}")
+        sys.exit(f"No *.3H files in {folder}")
     return files
 
 
-def parse_file(name, text):
+def parse_file(name, data):
+    text = data.decode(errors="replace").replace("\r\n", "\n")
     m = re.match(r".*?([SBC])(\d+)\.3H$", name, re.I)
     if not m:
         sys.exit(f"Unexpected file name: {name}")
@@ -127,7 +115,7 @@ def parse_file(name, text):
         he3=float(he3[0]), e_he3=float(he3[1]),
         n_points=len(re.findall(r"^PEAK\s+HE3C\s", text, re.M)),
     )
-    r.sha256 = hashlib.sha256(text.encode()).hexdigest()
+    r.sha256 = hashlib.sha256(data).hexdigest()   # same as "sha256sum <file>"
     bottle = find(r"^bottle\s+(\d+)\s+cal\s+\d+\s+(\S+)", "pipette data")
     r.bottle, r.depletion_header = int(bottle[0]), float(bottle[1])
     stickers = [s.strip() for s in re.findall(r"^sticker\s+(.*)$", text, re.M)]
@@ -807,9 +795,9 @@ def write_csv(path, header, rows):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("input", help="zip file or folder with the *.3H files of one run")
+    ap.add_argument("input", help="folder with the *.3H files of one run")
     ap.add_argument("--outdir", default=".", help="output folder")
-    ap.add_argument("--run", help="run name (default: name of input, e.g. TR293)")
+    ap.add_argument("--run", help="run name (default: name of the folder, e.g. TR293)")
     ap.add_argument("--replay", help="repeat a processing from a saved decisions file")
     args = ap.parse_args()
     started = datetime.now()
@@ -817,7 +805,7 @@ def main():
     print(f"process_3H.py version {VERSION}, started {started:%Y-%m-%d %H:%M:%S}")
     print(f"command: {' '.join(sys.argv[1:])}")
 
-    run = args.run or Path(args.input).resolve().stem
+    run = args.run or Path(args.input).resolve().name
     raw = [parse_file(n, t) for n, t in read_input(args.input).items()]
     raw.sort(key=lambda r: r.step)
     if len({r.step for r in raw}) != len(raw):

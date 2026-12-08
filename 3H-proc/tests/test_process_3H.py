@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DATA = ("TR287.zip", "TR287_decisions.json", "TR287_expected.csv")
+DATA = ("TR287", "TR287_decisions.json", "TR287_expected.csv")
 TESTDATA = Path(os.environ.get(
     "NGPROC_TESTDATA", HERE.parents[2] / "NGprocessing_testdata" / "3H-proc"))
 HAVE_DATA = all((TESTDATA / name).exists() for name in DATA)
@@ -73,7 +73,7 @@ class TestTR287(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             subprocess.run(
                 [sys.executable, "-B", str(HERE.parent / "process_3H.py"),
-                 str(TESTDATA / "TR287.zip"), "--outdir", tmp, *options],
+                 str(TESTDATA / "TR287"), "--outdir", tmp, *options],
                 input=stdin, text=True, check=True, capture_output=True)
             got = {r["step"]: r for r in read(Path(tmp) / "TR287_details.csv")}
             ngdb = read(Path(tmp) / "NGDB_287.csv")
