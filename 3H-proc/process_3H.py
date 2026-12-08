@@ -318,7 +318,7 @@ def blank_warnings(r, max_he3, max_he4):
     """Reasons to look at a blank."""
     w = []
     if abs(r.he4) > max_he4:
-        w.append("air? (4He high)")
+        w.append("4He high: air leak or incomplete extraction?")
     if abs(r.he3) > max_he3:
         w.append("3He blank high")
     if abs(r.he3 - r.he4 * AIR_HZ_PER_A) > max_he3:
